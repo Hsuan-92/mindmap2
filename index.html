@@ -886,24 +886,34 @@
       // 啟動時預設顯示「主畫面」總覽
       showHomeScreen();
 
-      try {
-        if (typeof __firebase_config !== 'undefined' && __firebase_config) {
-          const firebaseConfig = JSON.parse(__firebase_config);
-          const app = initializeApp(firebaseConfig);
-          auth = getAuth(app);
-          db = getFirestore(app);
+      // 您的專屬 Firebase 專案設定（讓 GitHub Pages 等公開網址也能跨裝置雲端同步）
+      const defaultFirebaseConfig = {
+        apiKey: "AIzaSyDre3ZM66dc_hE1Gq7P_twh8AuzYeDm7r0",
+        authDomain: "project-5136787782682974446.firebaseapp.com",
+        projectId: "project-5136787782682974446",
+        storageBucket: "project-5136787782682974446.firebasestorage.app",
+        messagingSenderId: "379375008685",
+        appId: "1:379375008685:web:ee2c88c51b691ee3147f24",
+        measurementId: "G-5CPK0XFFSP"
+      };
 
-          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-            const cred = await signInWithCustomToken(auth, __initial_auth_token);
-            currentUser = cred.user;
-          } else {
-            const cred = await signInAnonymously(auth);
-            currentUser = cred.user;
-          }
-          subscribeToWorkspace(workspaceId);
+      try {
+        const firebaseConfig = (typeof __firebase_config !== 'undefined' && __firebase_config)
+          ? JSON.parse(__firebase_config)
+          : defaultFirebaseConfig;
+
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          const cred = await signInWithCustomToken(auth, __initial_auth_token);
+          currentUser = cred.user;
         } else {
-          setSyncStatus('offline', '本機已儲存');
+          const cred = await signInAnonymously(auth);
+          currentUser = cred.user;
         }
+        subscribeToWorkspace(workspaceId);
       } catch (err) {
         console.warn('雲端初始化切換為本機模式:', err);
         setSyncStatus('offline', '本機已儲存');
