@@ -1,0 +1,2453 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FlowMind 跨平台心智圖</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      background-color: #f8fafc;
+    }
+
+    /* 微點陣無限畫布背景 */
+    #canvas-bg {
+      background-color: #f8fafc;
+      background-image: radial-gradient(#cbd5e1 1.25px, transparent 1.25px);
+      background-size: 24px 24px;
+    }
+
+    /* 節點平滑位移過渡（非拖曳狀態下啟用，用於智慧避讓與對齊動畫） */
+    .node-smooth-move {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+    }
+
+    /* 節點外框樣式 */
+    .shape-rounded {
+      border-radius: 14px;
+      border-width: 2px;
+      border-style: solid;
+    }
+    .shape-pill {
+      border-radius: 9999px;
+      border-width: 2px;
+      border-style: solid;
+    }
+    .shape-rect {
+      border-radius: 4px;
+      border-width: 2px;
+      border-style: solid;
+    }
+    .shape-dashed {
+      border-radius: 14px;
+      border-width: 2px;
+      border-style: dashed;
+    }
+    .shape-underline {
+      border-radius: 4px 4px 0 0;
+      border-width: 0 0 3px 0;
+      border-style: solid;
+    }
+
+    /* 節點選取外光暈 */
+    .node-selected {
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.45), 0 10px 20px -5px rgba(15, 23, 42, 0.12) !important;
+    }
+
+    /* 確保畫布與所有節點完全由自訂觸控手勢接管，不被瀏覽器預設手勢中斷 */
+    #viewport, .mind-node {
+      touch-action: none;
+      -webkit-touch-callout: none;
+    }
+
+    /* 控制欄細緻橫向卷軸，方便滑鼠拖曳與滾輪滑動 */
+    .toolbar-scroll {
+      touch-action: pan-x;
+      scrollbar-width: thin;
+      scrollbar-color: #cbd5e1 transparent;
+    }
+    .toolbar-scroll::-webkit-scrollbar {
+      height: 5px;
+    }
+    .toolbar-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .toolbar-scroll::-webkit-scrollbar-thumb {
+      background-color: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .toolbar-scroll::-webkit-scrollbar-thumb:hover {
+      background-color: #94a3b8;
+    }
+
+    /* 文字編輯框 */
+    .node-editor {
+      background: transparent;
+      outline: none;
+      resize: none;
+      overflow: hidden;
+      text-align: center;
+      font-family: inherit;
+      line-height: 1.4;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+  </style>
+</head>
+<body class="w-screen h-screen relative text-slate-800">
+
+  <!-- 主畫面（心智圖專案儀表板總覽） -->
+  <main id="home-dashboard" class="fixed inset-0 z-40 bg-slate-50 overflow-y-auto transition-opacity duration-200">
+    <div class="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10 space-y-8">
+      <!-- 主畫面頂部導覽列 -->
+      <div class="flex flex-wrap items-center justify-between gap-4 bg-white p-4 sm:px-6 rounded-2xl border border-slate-200/80 shadow-xs">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-sm">
+            <i class="fa-solid fa-diagram-project text-base"></i>
+          </div>
+          <div>
+            <h1 class="font-bold text-lg sm:text-xl text-slate-800 tracking-tight">FlowMind 心智圖工作區</h1>
+            <p class="text-xs text-slate-500">管理所有不同主題的心智圖，跨裝置即時同步</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-3">
+          <!-- 跨裝置同步設定 -->
+          <button id="home-btn-sync" class="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs sm:text-sm font-medium transition">
+            <span id="home-sync-dot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span id="home-sync-text">雲端同步</span>
+          </button>
+
+          <!-- 匯入 JSON 備份 -->
+          <button id="home-btn-backup" class="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-600 text-xs sm:text-sm transition" title="匯出 / 匯入備份">
+            <i class="fa-solid fa-file-import"></i>
+          </button>
+
+          <!-- 醒目的新增心智圖按鍵 -->
+          <button id="home-btn-create" class="flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs sm:text-sm font-semibold shadow-sm transition">
+            <i class="fa-solid fa-plus"></i>
+            <span>新增心智圖</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 主題心智圖卡片網格 -->
+      <section class="space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-600 flex items-center gap-2">
+            <i class="fa-solid fa-layer-group text-blue-500"></i>
+            <span>我的主題心智圖</span>
+            <span id="home-maps-count" class="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-600 text-xs font-semibold">0</span>
+          </h2>
+        </div>
+
+        <div id="home-cards-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+          <!-- 動態生成各主題心智圖卡片與新增卡片 -->
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 無限畫布主視口 -->
+  <div id="viewport" class="w-full h-full relative overflow-hidden cursor-grab active:cursor-grabbing">
+    <!-- 背景點陣層 -->
+    <div id="canvas-bg" class="absolute inset-0 pointer-events-none"></div>
+
+    <!-- 世界座標容器 (平移與縮放) -->
+    <div id="world" class="absolute top-0 left-0 origin-top-left will-change-transform">
+      <!-- SVG 連線層 -->
+      <svg id="edges-layer" class="overflow-visible pointer-events-none absolute top-0 left-0" width="1" height="1"></svg>
+      <!-- HTML 節點層 -->
+      <div id="nodes-layer" class="absolute top-0 left-0"></div>
+    </div>
+
+    <!-- 右鍵滑動選取框 -->
+    <div id="selection-box" class="hidden fixed border-2 border-blue-500 bg-blue-500/15 rounded pointer-events-none z-30"></div>
+    <!-- 手機長按框選啟動提示波紋 -->
+    <div id="longpress-ripple" class="hidden fixed w-12 h-12 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-blue-500 bg-blue-500/20 pointer-events-none z-30 animate-ping"></div>
+  </div>
+
+  <!-- 頂部極簡工具列 -->
+  <header id="top-header" class="hidden fixed top-3 left-3 right-3 z-40 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <!-- 左側：返回主畫面、檔案管理、雲端同步狀態 -->
+    <div class="flex items-center gap-1.5 sm:gap-2 bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-sm rounded-2xl px-2.5 py-1.5 pointer-events-auto max-w-full">
+      <button id="btn-back-home" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-700 text-xs font-semibold transition" title="返回心智圖主畫面">
+        <i class="fa-solid fa-house text-xs"></i>
+        <span>主畫面</span>
+      </button>
+
+      <div class="w-px h-5 bg-slate-200"></div>
+
+      <!-- 心智圖檔案切換選單 -->
+      <button id="btn-maps-drawer" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl hover:bg-slate-100 active:bg-slate-200 text-sm font-medium transition max-w-[140px] sm:max-w-[200px]" title="切換或管理心智圖">
+        <span id="current-map-title" class="truncate">我的心智圖</span>
+        <i class="fa-solid fa-chevron-down text-[10px] text-slate-400"></i>
+      </button>
+
+      <!-- 雲端同步狀態 / 跨裝置同步代碼按鈕 -->
+      <button id="btn-sync-modal" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-medium transition" title="跨裝置雲端同步設定">
+        <span id="sync-dot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        <span id="sync-status-text" class="hidden sm:inline">雲端已連線</span>
+        <i class="fa-solid fa-cloud text-xs sm:hidden"></i>
+      </button>
+    </div>
+
+    <!-- 右側：操作工具列 (復原/重做、新增、行動多選模式、匯出匯入、說明) -->
+    <div class="flex items-center gap-1 sm:gap-1.5 bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-sm rounded-2xl px-2 py-1.5 pointer-events-auto">
+      <button id="btn-add-child" class="p-2 rounded-xl hover:bg-blue-50 text-blue-600 active:scale-95 transition flex items-center gap-1 text-xs font-semibold" title="新增子節點 (Tab)">
+        <i class="fa-solid fa-plus"></i>
+        <span class="hidden sm:inline">子節點</span>
+      </button>
+
+      <div class="w-px h-5 bg-slate-200 mx-0.5"></div>
+
+      <button id="btn-undo" class="p-2 rounded-xl hover:bg-slate-100 text-slate-600 disabled:opacity-35 transition" title="復原 (Ctrl+Z)">
+        <i class="fa-solid fa-rotate-left text-xs sm:text-sm"></i>
+      </button>
+      <button id="btn-redo" class="p-2 rounded-xl hover:bg-slate-100 text-slate-600 disabled:opacity-35 transition" title="重做 (Ctrl+Y)">
+        <i class="fa-solid fa-rotate-right text-xs sm:text-sm"></i>
+      </button>
+
+      <div class="w-px h-5 bg-slate-200 mx-0.5"></div>
+
+      <!-- 行動裝置友善：多選模式切換 -->
+      <button id="btn-multiselect-toggle" class="p-2 rounded-xl hover:bg-slate-100 text-slate-600 transition flex items-center gap-1 text-xs font-medium" title="切換多選模式 (或按住 Shift / 右鍵框選)">
+        <i class="fa-solid fa-object-group text-xs sm:text-sm"></i>
+        <span class="hidden md:inline">多選</span>
+      </button>
+
+      <!-- 拖拉帶動子節點切換開關 -->
+      <button id="btn-drag-subtree-toggle" class="p-2 rounded-xl bg-blue-50 text-blue-600 transition flex items-center gap-1 text-xs font-medium" title="切換拖拉節點時是否一併帶動所有子節點">
+        <i class="fa-solid fa-sitemap text-xs sm:text-sm"></i>
+        <span class="hidden md:inline">帶動子節點</span>
+      </button>
+
+      <!-- 自動整理避讓 -->
+      <button id="btn-resolve-overlaps" class="p-2 rounded-xl hover:bg-slate-100 text-slate-600 transition" title="自動排開重疊節點">
+        <i class="fa-solid fa-wand-magic-sparkles text-xs sm:text-sm"></i>
+      </button>
+
+      <!-- 備份與說明 -->
+      <button id="btn-backup-modal" class="p-2 rounded-xl hover:bg-slate-100 text-slate-600 transition" title="匯出 / 匯入 JSON 備份">
+        <i class="fa-solid fa-file-export text-xs sm:text-sm"></i>
+      </button>
+      <button id="btn-help-modal" class="p-2 rounded-xl hover:bg-slate-100 text-slate-600 transition" title="操作指南與快捷鍵">
+        <i class="fa-regular fa-circle-question text-xs sm:text-sm"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- 浮動節點樣式與對齊工具列 (選取 1 個以上節點時顯示) -->
+  <div id="floating-toolbar" class="hidden fixed bottom-16 sm:bottom-auto sm:top-16 left-1/2 -translate-x-1/2 z-40 max-w-[96vw] bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-lg rounded-2xl p-2 flex items-center gap-1.5 overflow-x-auto toolbar-scroll">
+    <!-- 編輯與新增操作 -->
+    <div class="flex items-center gap-1 shrink-0">
+      <button id="tb-edit" class="p-2 rounded-xl hover:bg-slate-100 text-slate-700 text-xs font-medium flex items-center gap-1" title="編輯文字 (雙擊節點)">
+        <i class="fa-solid fa-pen"></i>
+      </button>
+      <button id="tb-add-child" class="p-2 rounded-xl hover:bg-blue-50 text-blue-600 text-xs font-medium" title="新增子節點 (Tab)">
+        <i class="fa-solid fa-diagram-next"></i>
+      </button>
+      <button id="tb-add-sibling" class="p-2 rounded-xl hover:bg-blue-50 text-blue-600 text-xs font-medium" title="新增同級節點 (Enter)">
+        <i class="fa-solid fa-level-down-alt"></i>
+      </button>
+    </div>
+
+    <div class="w-px h-6 bg-slate-200 shrink-0"></div>
+
+    <!-- 外框形狀選擇 -->
+    <div class="flex items-center gap-1 shrink-0" title="外框樣式">
+      <button data-shape="rounded" class="tb-shape-btn p-2 rounded-xl hover:bg-slate-100 text-slate-600 text-xs" title="圓角矩形">
+        <i class="fa-regular fa-square"></i>
+      </button>
+      <button data-shape="pill" class="tb-shape-btn p-2 rounded-xl hover:bg-slate-100 text-slate-600 text-xs" title="膠囊圓形">
+        <i class="fa-solid fa-capsules"></i>
+      </button>
+      <button data-shape="rect" class="tb-shape-btn p-2 rounded-xl hover:bg-slate-100 text-slate-600 text-xs" title="直角矩形">
+        <i class="fa-solid fa-vector-square"></i>
+      </button>
+      <button data-shape="dashed" class="tb-shape-btn p-2 rounded-xl hover:bg-slate-100 text-slate-600 text-xs" title="虛線外框">
+        <i class="fa-regular fa-object-ungroup"></i>
+      </button>
+      <button data-shape="underline" class="tb-shape-btn p-2 rounded-xl hover:bg-slate-100 text-slate-600 text-xs" title="底線無外框">
+        <i class="fa-solid fa-underline"></i>
+      </button>
+    </div>
+
+    <div class="w-px h-6 bg-slate-200 shrink-0"></div>
+
+    <!-- 填滿背景 / 不填滿切換 -->
+    <button id="tb-toggle-fill" class="px-2.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium flex items-center gap-1.5 shrink-0 transition" title="切換填滿背景或不填滿（透明僅留外框）">
+      <span id="tb-fill-icon" class="w-3.5 h-3.5 rounded-sm border border-slate-500 bg-blue-500"></span>
+      <span id="tb-fill-label">填滿</span>
+    </button>
+
+    <!-- 外框/主題色票 -->
+    <div class="flex items-center gap-1 shrink-0 px-1" title="外框與主題顏色">
+      <button data-border-color="#3b82f6" class="tb-border-color w-5 h-5 rounded-full bg-blue-500 border border-black/10 hover:scale-110 transition"></button>
+      <button data-border-color="#10b981" class="tb-border-color w-5 h-5 rounded-full bg-emerald-500 border border-black/10 hover:scale-110 transition"></button>
+      <button data-border-color="#f59e0b" class="tb-border-color w-5 h-5 rounded-full bg-amber-500 border border-black/10 hover:scale-110 transition"></button>
+      <button data-border-color="#ef4444" class="tb-border-color w-5 h-5 rounded-full bg-rose-500 border border-black/10 hover:scale-110 transition"></button>
+      <button data-border-color="#8b5cf6" class="tb-border-color w-5 h-5 rounded-full bg-violet-500 border border-black/10 hover:scale-110 transition"></button>
+      <button data-border-color="#334155" class="tb-border-color w-5 h-5 rounded-full bg-slate-700 border border-black/10 hover:scale-110 transition"></button>
+      <label class="w-5 h-5 rounded-full border border-slate-300 flex items-center justify-center cursor-pointer overflow-hidden bg-gradient-to-tr from-pink-500 via-amber-400 to-cyan-500 hover:scale-110 transition" title="自訂外框顏色">
+        <input type="color" id="tb-border-picker" class="opacity-0 w-0 h-0">
+      </label>
+    </div>
+
+    <div class="w-px h-6 bg-slate-200 shrink-0"></div>
+
+    <!-- 文字顏色調整 -->
+    <div class="flex items-center gap-1 shrink-0 px-1" title="文字顏色">
+      <span class="text-[11px] font-bold text-slate-400 mr-0.5">字</span>
+      <button data-text-color="#1e293b" class="tb-text-color w-5 h-5 rounded-full bg-slate-800 border border-slate-300 hover:scale-110 transition" title="深灰字"></button>
+      <button data-text-color="#ffffff" class="tb-text-color w-5 h-5 rounded-full bg-white border border-slate-300 hover:scale-110 transition" title="白字"></button>
+      <button data-text-color="#2563eb" class="tb-text-color w-5 h-5 rounded-full bg-blue-600 border border-black/10 hover:scale-110 transition" title="藍字"></button>
+      <button data-text-color="#059669" class="tb-text-color w-5 h-5 rounded-full bg-emerald-600 border border-black/10 hover:scale-110 transition" title="綠字"></button>
+      <button data-text-color="#dc2626" class="tb-text-color w-5 h-5 rounded-full bg-red-600 border border-black/10 hover:scale-110 transition" title="紅字"></button>
+      <label class="w-5 h-5 rounded-full border border-slate-300 flex items-center justify-center cursor-pointer overflow-hidden text-[10px] font-bold text-slate-700 bg-slate-100 hover:scale-110 transition" title="自訂文字顏色">
+        A
+        <input type="color" id="tb-text-picker" class="opacity-0 w-0 h-0">
+      </label>
+    </div>
+
+    <!-- 多選對齊工具群組 (選取 >= 2 個節點時顯示) -->
+    <div id="tb-align-group" class="hidden items-center gap-1 shrink-0">
+      <div class="w-px h-6 bg-slate-200 mx-0.5"></div>
+      <span class="text-[11px] font-semibold text-blue-600 px-1">對齊</span>
+      <button data-align="left" class="tb-align-btn p-2 rounded-xl hover:bg-blue-50 text-slate-700 hover:text-blue-600" title="靠左對齊">
+        <i class="fa-solid fa-align-left text-xs"></i>
+      </button>
+      <button data-align="centerX" class="tb-align-btn p-2 rounded-xl hover:bg-blue-50 text-slate-700 hover:text-blue-600" title="水平置中對齊">
+        <i class="fa-solid fa-align-center text-xs"></i>
+      </button>
+      <button data-align="right" class="tb-align-btn p-2 rounded-xl hover:bg-blue-50 text-slate-700 hover:text-blue-600" title="靠右對齊">
+        <i class="fa-solid fa-align-right text-xs"></i>
+      </button>
+      <button data-align="top" class="tb-align-btn p-2 rounded-xl hover:bg-blue-50 text-slate-700 hover:text-blue-600" title="靠上對齊">
+        <i class="fa-solid fa-arrow-up-to-line text-xs"></i><span class="text-[10px] font-bold">上</span>
+      </button>
+      <button data-align="centerY" class="tb-align-btn p-2 rounded-xl hover:bg-blue-50 text-slate-700 hover:text-blue-600" title="垂直置中對齊">
+        <span class="text-[10px] font-bold">中</span>
+      </button>
+      <button data-align="bottom" class="tb-align-btn p-2 rounded-xl hover:bg-blue-50 text-slate-700 hover:text-blue-600" title="靠下對齊">
+        <span class="text-[10px] font-bold">下</span>
+      </button>
+      <button data-align="distH" class="tb-align-btn p-2 rounded-xl hover:bg-blue-50 text-slate-700 hover:text-blue-600" title="水平等距分佈">
+        <i class="fa-solid fa-arrows-left-right text-xs"></i>
+      </button>
+      <button data-align="distV" class="tb-align-btn p-2 rounded-xl hover:bg-blue-50 text-slate-700 hover:text-blue-600" title="垂直等距分佈">
+        <i class="fa-solid fa-arrows-up-down text-xs"></i>
+      </button>
+    </div>
+
+    <div class="w-px h-6 bg-slate-200 shrink-0"></div>
+
+    <!-- 刪除節點 -->
+    <button id="tb-delete" class="p-2 rounded-xl hover:bg-rose-50 text-rose-600 text-xs shrink-0" title="刪除選取節點 (Delete)">
+      <i class="fa-solid fa-trash-can"></i>
+    </button>
+  </div>
+
+  <!-- 右下角視角縮放與置中控制 -->
+  <div id="zoom-controls" class="hidden fixed bottom-3 right-3 z-30 flex items-center gap-1 bg-white/95 backdrop-blur-md border border-slate-200/80 shadow-sm rounded-2xl p-1">
+    <button id="btn-zoom-out" class="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-600 flex items-center justify-center transition" title="縮小">
+      <i class="fa-solid fa-minus text-xs"></i>
+    </button>
+    <span id="zoom-level" class="text-xs font-medium text-slate-600 w-11 text-center">100%</span>
+    <button id="btn-zoom-in" class="w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-600 flex items-center justify-center transition" title="放大">
+      <i class="fa-solid fa-plus text-xs"></i>
+    </button>
+    <div class="w-px h-4 bg-slate-200 mx-0.5"></div>
+    <button id="btn-center-view" class="px-2.5 h-8 rounded-xl hover:bg-slate-100 text-slate-700 text-xs font-medium flex items-center gap-1 transition" title="置中並重置視角">
+      <i class="fa-solid fa-crosshairs text-xs"></i>
+      <span class="hidden sm:inline">置中</span>
+    </button>
+  </div>
+
+  <!-- 左下角狀態提示膠囊 -->
+  <div id="toast-bar" class="fixed bottom-3 left-3 z-30 pointer-events-none flex flex-col gap-1.5">
+    <div id="multiselect-badge" class="hidden bg-blue-600 text-white text-xs font-medium px-3 py-1.5 rounded-full shadow-md flex items-center gap-1.5">
+      <i class="fa-solid fa-check-double"></i>
+      <span id="selected-count-text">已選取 2 個節點</span>
+    </div>
+  </div>
+
+  <!-- 彈窗 1：心智圖檔案管理 Drawer / Modal -->
+  <div id="modal-maps" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden flex flex-col max-h-[85vh]">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="font-bold text-base text-slate-800 flex items-center gap-2">
+          <i class="fa-solid fa-folder-open text-blue-600"></i>
+          我的心智圖列表
+        </h2>
+        <button class="close-modal w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="p-4 overflow-y-auto flex-1 space-y-2" id="maps-list-container">
+        <!-- 動態渲染心智圖列表 -->
+      </div>
+      <div class="p-4 border-t border-slate-100 bg-slate-50 flex justify-between items-center">
+        <button id="btn-create-new-map" class="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm rounded-xl shadow-sm transition flex items-center justify-center gap-2">
+          <i class="fa-solid fa-plus"></i>
+          建立新的心智圖
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 2：跨裝置雲端同步設定 Modal -->
+  <div id="modal-sync" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="font-bold text-base text-slate-800 flex items-center gap-2">
+          <i class="fa-solid fa-cloud-arrow-up text-emerald-600"></i>
+          跨裝置即時同步
+        </h2>
+        <button class="close-modal w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4 text-sm text-slate-600">
+        <p class="leading-relaxed">
+          您的心智圖會自動即時儲存至雲端。若您要在<strong>手機、平板或另一台電腦</strong>繼續編輯同一份資料，只需在另一台裝置輸入下方的「同步空間代碼」即可無縫連線！
+        </p>
+
+        <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2">
+          <label class="text-xs font-semibold text-slate-500 block">目前裝置的同步空間代碼</label>
+          <div class="flex items-center gap-2">
+            <input id="input-workspace-code" type="text" readonly class="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono text-slate-800 select-all" />
+            <button id="btn-copy-code" class="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium rounded-lg transition shrink-0">
+              複製
+            </button>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-slate-100 space-y-2">
+          <label class="text-xs font-semibold text-slate-700 block">切換至其他裝置的同步空間</label>
+          <div class="flex items-center gap-2">
+            <input id="input-join-code" type="text" placeholder="貼上另一台裝置的空間代碼..." class="flex-1 bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500" />
+            <button id="btn-join-workspace" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition shrink-0">
+              連線載入
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 3：匯出 / 匯入 JSON 備份 Modal -->
+  <div id="modal-backup" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="font-bold text-base text-slate-800 flex items-center gap-2">
+          <i class="fa-solid fa-file-code text-blue-600"></i>
+          匯出與匯入備份
+        </h2>
+        <button class="close-modal w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4 text-sm text-slate-600">
+        <div class="p-4 rounded-xl bg-blue-50/70 border border-blue-100 flex items-center justify-between gap-3">
+          <div>
+            <div class="font-semibold text-slate-800">下載 JSON 檔案</div>
+            <div class="text-xs text-slate-500 mt-0.5">將目前的心智圖完整保存至本機</div>
+          </div>
+          <button id="btn-export-json" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-xl shadow-xs transition shrink-0">
+            匯出下載
+          </button>
+        </div>
+
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+          <div>
+            <div class="font-semibold text-slate-800">從 JSON 還原心智圖</div>
+            <div class="text-xs text-slate-500 mt-0.5">匯入先前備份的心智圖檔案</div>
+          </div>
+          <label class="px-4 py-2 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-medium rounded-xl cursor-pointer transition shrink-0">
+            選擇檔案
+            <input type="file" id="input-import-json" accept=".json" class="hidden" />
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 4：操作說明與快捷鍵 Modal -->
+  <div id="modal-help" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="font-bold text-base text-slate-800 flex items-center gap-2">
+          <i class="fa-regular fa-lightbulb text-amber-500"></i>
+          操作指南與快捷鍵
+        </h2>
+        <button class="close-modal w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-3 text-xs sm:text-sm text-slate-600 max-h-[75vh] overflow-y-auto">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+            <div class="font-semibold text-slate-800 mb-1">🖱️ 畫布移動與縮放</div>
+            <p class="text-xs text-slate-500">單指拖曳空白處移動畫布；雙指捏合縮放與平移，雙擊空白處置中視角。</p>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+            <div class="font-semibold text-slate-800 mb-1">✨ 智慧自動避讓</div>
+            <p class="text-xs text-slate-500">新增節點若會重疊附近節點，系統會自動將周圍節點平滑推開。</p>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+            <div class="font-semibold text-slate-800 mb-1">🔲 手機長按框選 / 右鍵框選</div>
+            <p class="text-xs text-slate-500">手機在空白處<strong>長按 0.35 秒後滑動</strong>（電腦按住右鍵滑動）即可框選多個節點對齊。</p>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+            <div class="font-semibold text-slate-800 mb-1">🎨 外框與填滿切換</div>
+            <p class="text-xs text-slate-500">點選節點後，可切換外框形狀、不填滿（透明背景）及自由更換文字顏色。</p>
+          </div>
+        </div>
+        <div class="pt-2 border-t border-slate-100">
+          <div class="font-semibold text-slate-800 mb-2 text-xs">常用鍵盤快捷鍵</div>
+          <div class="grid grid-cols-2 gap-y-1.5 text-xs">
+            <div><kbd class="px-1.5 py-0.5 bg-slate-100 border rounded">Tab</kbd> 新增子節點</div>
+            <div><kbd class="px-1.5 py-0.5 bg-slate-100 border rounded">Enter</kbd> 新增同級節點</div>
+            <div><kbd class="px-1.5 py-0.5 bg-slate-100 border rounded">雙擊節點</kbd> 編輯文字</div>
+            <div><kbd class="px-1.5 py-0.5 bg-slate-100 border rounded">Shift + Enter</kbd> 文字內換行</div>
+            <div><kbd class="px-1.5 py-0.5 bg-slate-100 border rounded">Delete</kbd> 刪除選取節點</div>
+            <div><kbd class="px-1.5 py-0.5 bg-slate-100 border rounded">Ctrl + Z / Y</kbd> 復原 / 重做</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 自訂輸入/確認對話框 (取代 alert/prompt/confirm) -->
+  <div id="modal-dialog" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm overflow-hidden">
+      <div class="p-5 space-y-3">
+        <h3 id="dialog-title" class="font-bold text-base text-slate-800">提示</h3>
+        <p id="dialog-message" class="text-sm text-slate-600"></p>
+        <input id="dialog-input" type="text" class="hidden w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-500" />
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="dialog-cancel" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 transition">取消</button>
+          <button id="dialog-confirm" class="px-4 py-2 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white transition">確定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 應用程式核心邏輯 (含雲端即時同步、智慧避讓、右鍵框選與對齊) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // 1. 全域狀態與預設資料結構
+    // =========================================================================
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let workspaceId = '';
+    let unsubscribeMaps = null;
+    let saveDebounceTimer = null;
+    let isRemoteUpdating = false;
+
+    let mapsList = [];
+    let currentMapId = null;
+
+    // 畫布視角狀態
+    const view = {
+      x: window.innerWidth / 2,
+      y: window.innerHeight / 2,
+      scale: 1
+    };
+
+    let activeScreen = 'home'; // 'home' | 'editor'
+
+    // 節點與選取狀態
+    let nodes = [];
+    const selectedIds = new Set();
+    let editingNodeId = null;
+    let mobileMultiSelectMode = false;
+    let dragWithChildren = true; // 預設開啟：拖拉節點時一併帶動子孫節點
+
+    // 復原 / 重做堆疊
+    let historyStack = [];
+    let redoStack = [];
+    const MAX_HISTORY = 40;
+
+    // DOM 參照
+    const homeDashboard = document.getElementById('home-dashboard');
+    const topHeader = document.getElementById('top-header');
+    const zoomControls = document.getElementById('zoom-controls');
+    const viewport = document.getElementById('viewport');
+    const world = document.getElementById('world');
+    const canvasBg = document.getElementById('canvas-bg');
+    const edgesLayer = document.getElementById('edges-layer');
+    const nodesLayer = document.getElementById('nodes-layer');
+    const selectionBoxEl = document.getElementById('selection-box');
+    const longPressRippleEl = document.getElementById('longpress-ripple');
+    const floatingToolbar = document.getElementById('floating-toolbar');
+
+    // 建立初始示範節點
+    function createDefaultNodes() {
+      return [
+        {
+          id: 'root-1',
+          parentId: null,
+          text: '核心主題',
+          x: 0,
+          y: 0,
+          width: 150,
+          height: 54,
+          shape: 'rounded',
+          filled: true,
+          borderColor: '#3b82f6',
+          textColor: '#ffffff'
+        },
+        {
+          id: 'node-2',
+          parentId: 'root-1',
+          text: '點擊 + 或按 Tab 新增子節點',
+          x: 230,
+          y: -65,
+          width: 210,
+          height: 46,
+          shape: 'rounded',
+          filled: false,
+          borderColor: '#10b981',
+          textColor: '#1e293b'
+        },
+        {
+          id: 'node-3',
+          parentId: 'root-1',
+          text: '右鍵拖曳框選 / Shift 多選對齊',
+          x: 230,
+          y: 65,
+          width: 220,
+          height: 46,
+          shape: 'pill',
+          filled: false,
+          borderColor: '#8b5cf6',
+          textColor: '#1e293b'
+        }
+      ];
+    }
+
+    // =========================================================================
+    // 2. 雲端即時同步與本機備援儲存 (跨裝置無縫接軌)
+    // =========================================================================
+    function getLocalStorageKey() {
+      return `flowmind_backup_${workspaceId || 'default'}`;
+    }
+
+    function saveToLocalBackup() {
+      try {
+        localStorage.setItem(getLocalStorageKey(), JSON.stringify({
+          mapsList,
+          currentMapId
+        }));
+      } catch (e) {
+        console.warn('LocalStorage 儲存失敗:', e);
+      }
+    }
+
+    function loadFromLocalBackup() {
+      try {
+        const raw = localStorage.getItem(getLocalStorageKey());
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.mapsList) && parsed.mapsList.length > 0) {
+          mapsList = parsed.mapsList;
+          currentMapId = parsed.currentMapId || mapsList[0].id;
+          const active = mapsList.find(m => m.id === currentMapId) || mapsList[0];
+          currentMapId = active.id;
+          nodes = JSON.parse(JSON.stringify(active.nodes || createDefaultNodes()));
+          document.getElementById('current-map-title').textContent = active.title;
+          return true;
+        }
+      } catch (e) {
+        console.warn('LocalStorage 讀取失敗:', e);
+      }
+      return false;
+    }
+
+    function setSyncStatus(status, text) {
+      const dot = document.getElementById('sync-dot');
+      const label = document.getElementById('sync-status-text');
+      const homeDot = document.getElementById('home-sync-dot');
+      const homeLabel = document.getElementById('home-sync-text');
+
+      if (label) label.textContent = text;
+      if (homeLabel) homeLabel.textContent = text;
+
+      const dotClass = 'w-2 h-2 rounded-full ' + (
+        status === 'online' ? 'bg-emerald-500 animate-pulse' :
+        status === 'saving' ? 'bg-amber-400 animate-ping' :
+        'bg-slate-400'
+      );
+      if (dot) dot.className = dotClass;
+      if (homeDot) homeDot.className = dotClass;
+    }
+
+    function showHomeScreen() {
+      activeScreen = 'home';
+      selectedIds.clear();
+      updateFloatingToolbar();
+      renderHomeDashboard();
+      homeDashboard.classList.remove('hidden');
+      topHeader.classList.add('hidden');
+      zoomControls.classList.add('hidden');
+    }
+
+    function openMapInEditor(mapObj) {
+      if (!mapObj) return;
+      currentMapId = mapObj.id;
+      nodes = JSON.parse(JSON.stringify(mapObj.nodes || createDefaultNodes()));
+      selectedIds.clear();
+      historyStack = [];
+      redoStack = [];
+      updateUndoRedoButtons();
+      document.getElementById('current-map-title').textContent = mapObj.title;
+
+      activeScreen = 'editor';
+      homeDashboard.classList.add('hidden');
+      topHeader.classList.remove('hidden');
+      zoomControls.classList.remove('hidden');
+
+      renderAll();
+      centerViewOnNodes();
+    }
+
+    function formatRelativeTime(timestamp) {
+      if (!timestamp) return '剛剛建立';
+      const diff = Math.floor((Date.now() - timestamp) / 1000);
+      if (diff < 60) return '剛剛更新';
+      if (diff < 3600) return `${Math.floor(diff / 60)} 分鐘前`;
+      if (diff < 86400) return `${Math.floor(diff / 3600)} 小時前`;
+      const d = new Date(timestamp);
+      return `${d.getMonth() + 1}/${d.getDate()}`;
+    }
+
+    function renderHomeDashboard() {
+      const grid = document.getElementById('home-cards-grid');
+      const countBadge = document.getElementById('home-maps-count');
+      if (!grid) return;
+
+      countBadge.textContent = mapsList.length;
+      grid.innerHTML = '';
+
+      // 1. 第一張永遠是快速「新增心智圖」卡片
+      const createCard = document.createElement('button');
+      createCard.type = 'button';
+      createCard.className = 'group min-h-[190px] rounded-2xl border-2 border-dashed border-slate-300 hover:border-blue-500 bg-white/60 hover:bg-blue-50/40 p-6 flex flex-col items-center justify-center gap-3 text-slate-500 hover:text-blue-600 transition cursor-pointer';
+      createCard.innerHTML = `
+        <div class="w-12 h-12 rounded-2xl bg-slate-100 group-hover:bg-blue-600 group-hover:text-white flex items-center justify-center text-lg transition">
+          <i class="fa-solid fa-plus"></i>
+        </div>
+        <div class="text-center">
+          <div class="font-bold text-sm">建立新主題心智圖</div>
+          <div class="text-xs text-slate-400 group-hover:text-blue-500 mt-0.5">點擊開始新的腦力激盪</div>
+        </div>
+      `;
+      createCard.addEventListener('click', promptCreateNewMap);
+      grid.appendChild(createCard);
+
+      // 2. 渲染每個主題心智圖的預覽卡片
+      mapsList.forEach(m => {
+        const mapNodes = Array.isArray(m.nodes) ? m.nodes : [];
+        const rootNode = mapNodes.find(n => n.parentId === null) || mapNodes[0];
+        const accentColor = (rootNode && rootNode.borderColor) || '#3b82f6';
+        const subTopics = mapNodes.filter(n => n.parentId !== null).slice(0, 4);
+
+        const card = document.createElement('div');
+        card.className = 'group min-h-[190px] rounded-2xl bg-white border border-slate-200/90 hover:border-blue-400 shadow-xs hover:shadow-md transition flex flex-col justify-between overflow-hidden cursor-pointer relative';
+
+        // 頂部主題色條與預覽區
+        const previewArea = document.createElement('div');
+        previewArea.className = 'p-5 flex-1 flex flex-col justify-between bg-gradient-to-br from-slate-50/80 to-white';
+        previewArea.innerHTML = `
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-3.5 h-3.5 rounded-full shrink-0 shadow-xs" style="background-color: ${accentColor}"></span>
+              <h3 class="font-bold text-base text-slate-800 truncate group-hover:text-blue-600 transition">${m.title}</h3>
+            </div>
+            <div class="flex items-center gap-1 shrink-0" data-card-actions="true"></div>
+          </div>
+
+          <div class="mt-3 flex flex-wrap gap-1.5">
+            ${subTopics.length > 0
+              ? subTopics.map(st => `<span class="px-2 py-0.5 rounded-md text-[11px] bg-slate-100 text-slate-600 border border-slate-200/70 max-w-[120px] truncate">${st.text}</span>`).join('')
+              : `<span class="text-xs text-slate-400 italic">尚未新增分支節點</span>`
+            }
+          </div>
+        `;
+
+        // 卡片底部資訊列
+        const footer = document.createElement('div');
+        footer.className = 'px-5 py-3 border-t border-slate-100 bg-slate-50/60 flex items-center justify-between text-xs text-slate-500';
+        footer.innerHTML = `
+          <span class="flex items-center gap-1.5">
+            <i class="fa-solid fa-circle-nodes text-slate-400"></i>
+            ${mapNodes.length} 個節點
+          </span>
+          <span>${formatRelativeTime(m.updatedAt)}</span>
+        `;
+
+        // 卡片右上角重新命名與刪除按鈕
+        const actionSlot = previewArea.querySelector('[data-card-actions="true"]');
+
+        const renameBtn = document.createElement('button');
+        renameBtn.type = 'button';
+        renameBtn.className = 'w-7 h-7 rounded-lg hover:bg-slate-200/80 text-slate-400 hover:text-slate-700 flex items-center justify-center transition';
+        renameBtn.title = '重新命名';
+        renameBtn.innerHTML = '<i class="fa-solid fa-pen text-xs"></i>';
+        renameBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const newName = await openDialog({ title: '重新命名心智圖', message: '請輸入新的主題名稱：', defaultValue: m.title, showInput: true });
+          if (newName && newName.trim()) {
+            m.title = newName.trim();
+            m.updatedAt = Date.now();
+            saveToLocalBackup();
+            if (db && currentUser && workspaceId) {
+              const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'mindmaps', m.id);
+              await setDoc(docRef, { workspaceId: workspaceId, title: m.title, updatedAt: m.updatedAt, nodesJson: JSON.stringify(m.nodes) });
+            }
+            renderHomeDashboard();
+            showToast('已更新心智圖名稱');
+          }
+        });
+        actionSlot.appendChild(renameBtn);
+
+        if (mapsList.length > 1) {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'w-7 h-7 rounded-lg hover:bg-rose-100 text-slate-400 hover:text-rose-600 flex items-center justify-center transition';
+          delBtn.title = '刪除心智圖';
+          delBtn.innerHTML = '<i class="fa-solid fa-trash-can text-xs"></i>';
+          delBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const ok = await openDialog({ title: '刪除心智圖', message: `確定要刪除「${m.title}」嗎？此動作無法復原。` });
+            if (ok) {
+              mapsList = mapsList.filter(item => item.id !== m.id);
+              saveToLocalBackup();
+              if (db && currentUser && workspaceId) {
+                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'mindmaps', m.id));
+              }
+              if (currentMapId === m.id) {
+                currentMapId = mapsList[0].id;
+              }
+              renderHomeDashboard();
+              showToast('已刪除心智圖');
+            }
+          });
+          actionSlot.appendChild(delBtn);
+        }
+
+        card.appendChild(previewArea);
+        card.appendChild(footer);
+        card.addEventListener('click', () => openMapInEditor(m));
+        grid.appendChild(card);
+      });
+    }
+
+    async function initCloudSync() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const savedWs = localStorage.getItem('flowmind_workspace_id');
+      workspaceId = urlParams.get('ws') || savedWs || ('ws-' + Math.random().toString(36).substring(2, 10));
+      localStorage.setItem('flowmind_workspace_id', workspaceId);
+      document.getElementById('input-workspace-code').value = workspaceId;
+
+      if (!loadFromLocalBackup()) {
+        const defaultMap = {
+          id: `map-${workspaceId}-1`,
+          title: '我的心智圖',
+          updatedAt: Date.now(),
+          nodes: createDefaultNodes()
+        };
+        mapsList = [defaultMap];
+        currentMapId = defaultMap.id;
+        nodes = JSON.parse(JSON.stringify(defaultMap.nodes));
+        saveToLocalBackup();
+      }
+
+      // 啟動時預設顯示「主畫面」總覽
+      showHomeScreen();
+
+      try {
+        if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+          const firebaseConfig = JSON.parse(__firebase_config);
+          const app = initializeApp(firebaseConfig);
+          auth = getAuth(app);
+          db = getFirestore(app);
+
+          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            const cred = await signInWithCustomToken(auth, __initial_auth_token);
+            currentUser = cred.user;
+          } else {
+            const cred = await signInAnonymously(auth);
+            currentUser = cred.user;
+          }
+          subscribeToWorkspace(workspaceId);
+        } else {
+          setSyncStatus('offline', '本機已儲存');
+        }
+      } catch (err) {
+        console.warn('雲端初始化切換為本機模式:', err);
+        setSyncStatus('offline', '本機已儲存');
+      }
+    }
+
+    function subscribeToWorkspace(wsId) {
+      localStorage.setItem('flowmind_workspace_id', wsId);
+      if (unsubscribeMaps) {
+        unsubscribeMaps();
+        unsubscribeMaps = null;
+      }
+      if (!db || !currentUser) {
+        loadFromLocalBackup();
+        renderAll();
+        centerViewOnNodes();
+        return;
+      }
+
+      setSyncStatus('online', '雲端已同步');
+      const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'mindmaps');
+      unsubscribeMaps = onSnapshot(colRef, (snapshot) => {
+        const remoteMaps = [];
+        snapshot.forEach(docSnap => {
+          const data = docSnap.data();
+          if (data && data.workspaceId === wsId) {
+            let parsedNodes = [];
+            try {
+              parsedNodes = JSON.parse(data.nodesJson || '[]');
+            } catch (e) {}
+            remoteMaps.push({
+              id: docSnap.id,
+              title: data.title || '未命名心智圖',
+              updatedAt: data.updatedAt || 0,
+              nodes: parsedNodes
+            });
+          }
+        });
+
+        if (remoteMaps.length > 0) {
+          remoteMaps.sort((a, b) => b.updatedAt - a.updatedAt);
+          mapsList = remoteMaps;
+          const targetMap = mapsList.find(m => m.id === currentMapId) || mapsList[0];
+          if (!isRemoteUpdating && !dragState.isDragging && !editingNodeId) {
+            currentMapId = targetMap.id;
+            nodes = JSON.parse(JSON.stringify(targetMap.nodes));
+            document.getElementById('current-map-title').textContent = targetMap.title;
+            if (activeScreen === 'home') {
+              renderHomeDashboard();
+            } else {
+              renderAll();
+            }
+          }
+          saveToLocalBackup();
+        } else {
+          saveCurrentMapToCloud(true);
+        }
+      }, (err) => {
+        console.warn('雲端監聽切換為本機自動備份:', err);
+        setSyncStatus('offline', '本機已儲存');
+      });
+    }
+
+    function getCurrentMapTitle() {
+      const m = mapsList.find(item => item.id === currentMapId);
+      return m ? m.title : '我的心智圖';
+    }
+
+    function triggerSave() {
+      const currentMap = mapsList.find(m => m.id === currentMapId);
+      if (currentMap) {
+        currentMap.nodes = JSON.parse(JSON.stringify(nodes));
+        currentMap.updatedAt = Date.now();
+      }
+      saveToLocalBackup();
+
+      if (db && currentUser && workspaceId) {
+        setSyncStatus('saving', '同步中...');
+        clearTimeout(saveDebounceTimer);
+        saveDebounceTimer = setTimeout(() => {
+          saveCurrentMapToCloud(false);
+        }, 450);
+      }
+    }
+
+    async function saveCurrentMapToCloud(immediate = false) {
+      if (!db || !currentUser || !workspaceId || !currentMapId) return;
+      try {
+        isRemoteUpdating = true;
+        const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'mindmaps', currentMapId);
+        await setDoc(docRef, {
+          workspaceId: workspaceId,
+          title: getCurrentMapTitle(),
+          updatedAt: Date.now(),
+          nodesJson: JSON.stringify(nodes)
+        });
+        setSyncStatus('online', '雲端已同步');
+      } catch (e) {
+        console.warn('雲端寫入略過，已保留於本機:', e);
+        setSyncStatus('offline', '本機已儲存');
+      } finally {
+        setTimeout(() => { isRemoteUpdating = false; }, 150);
+      }
+    }
+
+    // =========================================================================
+    // 3. 復原 / 重做歷史紀錄管理
+    // =========================================================================
+    function recordHistory() {
+      historyStack.push(JSON.stringify(nodes));
+      if (historyStack.length > MAX_HISTORY) historyStack.shift();
+      redoStack = [];
+      updateUndoRedoButtons();
+    }
+
+    function undo() {
+      if (historyStack.length === 0) return;
+      redoStack.push(JSON.stringify(nodes));
+      const prev = historyStack.pop();
+      nodes = JSON.parse(prev);
+      selectedIds.clear();
+      renderAll();
+      updateUndoRedoButtons();
+      triggerSave();
+    }
+
+    function redo() {
+      if (redoStack.length === 0) return;
+      historyStack.push(JSON.stringify(nodes));
+      const next = redoStack.pop();
+      nodes = JSON.parse(next);
+      selectedIds.clear();
+      renderAll();
+      updateUndoRedoButtons();
+      triggerSave();
+    }
+
+    function updateUndoRedoButtons() {
+      document.getElementById('btn-undo').disabled = historyStack.length === 0;
+      document.getElementById('btn-redo').disabled = redoStack.length === 0;
+    }
+
+    // =========================================================================
+    // 4. 智慧自動避讓演算法 (新增節點重疊時自動推開附近節點)
+    // =========================================================================
+    function estimateNodeSize(text) {
+      const lines = (text || '新節點').split('\n');
+      let maxChars = 0;
+      lines.forEach(line => {
+        let len = 0;
+        for (const ch of line) {
+          len += ch.charCodeAt(0) > 255 ? 2 : 1.1;
+        }
+        if (len > maxChars) maxChars = len;
+      });
+      const width = Math.max(115, Math.min(340, Math.round(maxChars * 8.2 + 44)));
+      const height = Math.max(44, lines.length * 22 + 24);
+      return { width, height };
+    }
+
+    function resolveNodeCollisions(anchorNodeId = null) {
+      let anyMoved = false;
+      const paddingX = 28;
+      const paddingY = 22;
+      const maxIterations = 24;
+
+      for (let iter = 0; iter < maxIterations; iter++) {
+        let iterMoved = false;
+        for (let i = 0; i < nodes.length; i++) {
+          for (let j = i + 1; j < nodes.length; j++) {
+            const a = nodes[i];
+            const b = nodes[j];
+
+            const minDistX = (a.width + b.width) / 2 + paddingX;
+            const minDistY = (a.height + b.height) / 2 + paddingY;
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const absX = Math.abs(dx);
+            const absY = Math.abs(dy);
+
+            if (absX < minDistX && absY < minDistY) {
+              const overlapX = minDistX - absX;
+              const overlapY = minDistY - absY;
+
+              const aLocked = (a.id === anchorNodeId || a.parentId === null);
+              const bLocked = (b.id === anchorNodeId || b.parentId === null);
+
+              let weightA = 0.5;
+              let weightB = 0.5;
+              if (aLocked && !bLocked) {
+                weightA = 0;
+                weightB = 1;
+              } else if (bLocked && !aLocked) {
+                weightA = 1;
+                weightB = 0;
+              }
+
+              // 優先沿重疊較小或垂直方向平滑推開，保持版面自然展開
+              if (overlapY <= overlapX * 1.35) {
+                const dirY = dy === 0 ? (j % 2 === 0 ? 1 : -1) : Math.sign(dy);
+                const pushY = overlapY + 4;
+                a.y = Math.round(a.y - dirY * pushY * weightA);
+                b.y = Math.round(b.y + dirY * pushY * weightB);
+              } else {
+                const dirX = dx === 0 ? 1 : Math.sign(dx);
+                const pushX = overlapX + 4;
+                a.x = Math.round(a.x - dirX * pushX * weightA);
+                b.x = Math.round(b.x + dirX * pushX * weightB);
+              }
+
+              iterMoved = true;
+              anyMoved = true;
+            }
+          }
+        }
+        if (!iterMoved) break;
+      }
+      return anyMoved;
+    }
+
+    // =========================================================================
+    // 5. 節點新增、編輯、刪除與多選對齊
+    // =========================================================================
+    function addChildNode(parentId) {
+      const parent = nodes.find(n => n.id === parentId);
+      if (!parent) return;
+
+      recordHistory();
+      const children = nodes.filter(n => n.parentId === parentId);
+      const direction = parent.parentId === null
+        ? (children.length % 2 === 0 ? 1 : -1)
+        : (parent.x >= 0 ? 1 : -1);
+
+      const defaultText = '新節點';
+      const size = estimateNodeSize(defaultText);
+      const offsetX = direction * (parent.width / 2 + size.width / 2 + 85);
+      let targetY = parent.y;
+
+      if (children.length > 0) {
+        const sameSideChildren = children.filter(c => Math.sign(c.x - parent.x) === direction || parent.parentId !== null);
+        if (sameSideChildren.length > 0) {
+          const maxY = Math.max(...sameSideChildren.map(c => c.y + c.height / 2));
+          targetY = maxY + size.height / 2 + 24;
+        }
+      }
+
+      const newNode = {
+        id: 'node-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
+        parentId: parent.id,
+        text: defaultText,
+        x: Math.round(parent.x + offsetX),
+        y: Math.round(targetY),
+        width: size.width,
+        height: size.height,
+        shape: parent.shape || 'rounded',
+        filled: false,
+        borderColor: parent.borderColor || '#3b82f6',
+        textColor: '#1e293b'
+      };
+
+      nodes.push(newNode);
+      // 鎖定新節點與父節點，自動推開附近可能重疊的其他節點
+      resolveNodeCollisions(newNode.id);
+
+      selectedIds.clear();
+      selectedIds.add(newNode.id);
+      renderAll(true);
+      triggerSave();
+      setTimeout(() => startEditingNode(newNode.id), 40);
+    }
+
+    function addSiblingNode(nodeId) {
+      const target = nodes.find(n => n.id === nodeId);
+      if (!target) return;
+      if (!target.parentId) {
+        addChildNode(target.id);
+        return;
+      }
+
+      recordHistory();
+      const defaultText = '同級節點';
+      const size = estimateNodeSize(defaultText);
+      const newNode = {
+        id: 'node-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
+        parentId: target.parentId,
+        text: defaultText,
+        x: target.x,
+        y: Math.round(target.y + target.height / 2 + size.height / 2 + 24),
+        width: size.width,
+        height: size.height,
+        shape: target.shape || 'rounded',
+        filled: target.filled,
+        borderColor: target.borderColor || '#3b82f6',
+        textColor: target.textColor || '#1e293b'
+      };
+
+      nodes.push(newNode);
+      resolveNodeCollisions(newNode.id);
+
+      selectedIds.clear();
+      selectedIds.add(newNode.id);
+      renderAll(true);
+      triggerSave();
+      setTimeout(() => startEditingNode(newNode.id), 40);
+    }
+
+    function deleteSelectedNodes() {
+      if (selectedIds.size === 0) return;
+      const toDelete = new Set();
+
+      const collectSubtree = (id) => {
+        const n = nodes.find(item => item.id === id);
+        if (!n || n.parentId === null) return; // 保護根節點不被誤刪
+        toDelete.add(id);
+        nodes.forEach(child => {
+          if (child.parentId === id) collectSubtree(child.id);
+        });
+      };
+
+      selectedIds.forEach(id => collectSubtree(id));
+      if (toDelete.size === 0) {
+        showToast('根節點無法刪除，可雙擊修改文字');
+        return;
+      }
+
+      recordHistory();
+      nodes = nodes.filter(n => !toDelete.has(n.id));
+      selectedIds.clear();
+      renderAll();
+      triggerSave();
+    }
+
+    function startEditingNode(nodeId) {
+      const node = nodes.find(n => n.id === nodeId);
+      if (!node) return;
+      const domEl = nodesLayer.querySelector(`[data-id="${nodeId}"]`);
+      if (!domEl) return;
+
+      editingNodeId = nodeId;
+      const textSpan = domEl.querySelector('.node-text');
+      if (!textSpan) return;
+
+      const textarea = document.createElement('textarea');
+      textarea.className = 'node-editor w-full text-sm font-medium';
+      textarea.value = node.text;
+      textarea.style.color = node.textColor || '#1e293b';
+      textarea.rows = Math.max(1, node.text.split('\n').length);
+
+      textSpan.replaceWith(textarea);
+      textarea.focus();
+      textarea.select();
+
+      const finishEdit = () => {
+        if (!editingNodeId) return;
+        const newText = textarea.value.trim() || '節點';
+        editingNodeId = null;
+
+        if (newText !== node.text) {
+          recordHistory();
+          node.text = newText;
+          const newSize = estimateNodeSize(newText);
+          node.width = newSize.width;
+          node.height = newSize.height;
+          resolveNodeCollisions(node.id);
+          triggerSave();
+        }
+        renderAll(true);
+      };
+
+      textarea.addEventListener('blur', finishEdit);
+      textarea.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          textarea.blur();
+        } else if (e.key === 'Escape') {
+          textarea.value = node.text;
+          textarea.blur();
+        }
+      });
+    }
+
+    function alignSelectedNodes(type) {
+      if (selectedIds.size < 2) return;
+      const targets = nodes.filter(n => selectedIds.has(n.id));
+      recordHistory();
+
+      if (type === 'left') {
+        const minLeft = Math.min(...targets.map(n => n.x - n.width / 2));
+        targets.forEach(n => { n.x = Math.round(minLeft + n.width / 2); });
+      } else if (type === 'centerX') {
+        const avgX = targets.reduce((sum, n) => sum + n.x, 0) / targets.length;
+        targets.forEach(n => { n.x = Math.round(avgX); });
+      } else if (type === 'right') {
+        const maxRight = Math.max(...targets.map(n => n.x + n.width / 2));
+        targets.forEach(n => { n.x = Math.round(maxRight - n.width / 2); });
+      } else if (type === 'top') {
+        const minTop = Math.min(...targets.map(n => n.y - n.height / 2));
+        targets.forEach(n => { n.y = Math.round(minTop + n.height / 2); });
+      } else if (type === 'centerY') {
+        const avgY = targets.reduce((sum, n) => sum + n.y, 0) / targets.length;
+        targets.forEach(n => { n.y = Math.round(avgY); });
+      } else if (type === 'bottom') {
+        const maxBottom = Math.max(...targets.map(n => n.y + n.height / 2));
+        targets.forEach(n => { n.y = Math.round(maxBottom - n.height / 2); });
+      } else if (type === 'distH' && targets.length >= 3) {
+        targets.sort((a, b) => a.x - b.x);
+        const startX = targets[0].x;
+        const endX = targets[targets.length - 1].x;
+        const step = (endX - startX) / (targets.length - 1);
+        targets.forEach((n, idx) => { n.x = Math.round(startX + step * idx); });
+      } else if (type === 'distV' && targets.length >= 3) {
+        targets.sort((a, b) => a.y - b.y);
+        const startY = targets[0].y;
+        const endY = targets[targets.length - 1].y;
+        const step = (endY - startY) / (targets.length - 1);
+        targets.forEach((n, idx) => { n.y = Math.round(startY + step * idx); });
+      }
+
+      renderAll(true);
+      triggerSave();
+      showToast('已完成對齊排列');
+    }
+
+    // =========================================================================
+    // 6. 視角變換、連線與節點 DOM 渲染引擎
+    // =========================================================================
+    function updateWorldTransform() {
+      world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+      const gridSize = 24 * view.scale;
+      canvasBg.style.backgroundSize = `${gridSize}px ${gridSize}px`;
+      canvasBg.style.backgroundPosition = `${view.x}px ${view.y}px`;
+      const zoomEl = document.getElementById('zoom-level');
+      if (zoomEl) zoomEl.textContent = `${Math.round(view.scale * 100)}%`;
+    }
+
+    function renderEdges() {
+      edgesLayer.innerHTML = '';
+      nodes.forEach(node => {
+        if (!node.parentId) return;
+        const parent = nodes.find(p => p.id === node.parentId);
+        if (!parent) return;
+
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        const dx = node.x - parent.x;
+        const cpOffset = Math.max(45, Math.abs(dx) * 0.45);
+        const cp1x = parent.x + (dx >= 0 ? cpOffset : -cpOffset);
+        const cp2x = node.x - (dx >= 0 ? cpOffset : -cpOffset);
+
+        const d = `M ${parent.x} ${parent.y} C ${cp1x} ${parent.y}, ${cp2x} ${node.y}, ${node.x} ${node.y}`;
+        path.setAttribute('d', d);
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke', node.borderColor || '#94a3b8');
+        path.setAttribute('stroke-width', '2.5');
+        path.setAttribute('stroke-linecap', 'round');
+        path.setAttribute('opacity', '0.75');
+        edgesLayer.appendChild(path);
+      });
+    }
+
+    function renderNodes(smoothMove = false) {
+      nodesLayer.innerHTML = '';
+      nodes.forEach(node => {
+        const isSelected = selectedIds.has(node.id);
+        const el = document.createElement('div');
+        el.dataset.id = node.id;
+
+        const shapeClass = `shape-${node.shape || 'rounded'}`;
+        el.className = `mind-node group absolute -translate-x-1/2 -translate-y-1/2 px-4 py-2 flex items-center justify-center cursor-pointer shadow-xs select-none ${shapeClass} ${smoothMove ? 'node-smooth-move' : ''} ${isSelected ? 'node-selected z-20' : 'z-10'}`;
+
+        el.style.left = `${node.x}px`;
+        el.style.top = `${node.y}px`;
+        el.style.minWidth = `${node.width}px`;
+        el.style.minHeight = `${node.height}px`;
+        el.style.borderColor = node.borderColor || '#3b82f6';
+        el.style.backgroundColor = node.filled ? (node.borderColor || '#3b82f6') : 'rgba(255, 255, 255, 0.92)';
+        el.style.color = node.textColor || (node.filled ? '#ffffff' : '#1e293b');
+
+        const textSpan = document.createElement('span');
+        textSpan.className = 'node-text text-sm font-medium whitespace-pre-wrap text-center leading-snug pointer-events-none';
+        textSpan.textContent = node.text;
+        el.appendChild(textSpan);
+
+        // 快速新增子節點按鈕 (+)
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'opacity-0 group-hover:opacity-100 focus:opacity-100 absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-blue-600 text-white text-xs shadow-md flex items-center justify-center hover:scale-110 transition z-30';
+        addBtn.innerHTML = '<i class="fa-solid fa-plus text-[10px]"></i>';
+        addBtn.title = '新增子節點';
+        addBtn.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+        });
+        addBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          addChildNode(node.id);
+        });
+        el.appendChild(addBtn);
+
+        nodesLayer.appendChild(el);
+      });
+    }
+
+    function updateFloatingToolbar() {
+      const badge = document.getElementById('multiselect-badge');
+      const countText = document.getElementById('selected-count-text');
+      const alignGroup = document.getElementById('tb-align-group');
+
+      if (selectedIds.size === 0) {
+        floatingToolbar.classList.add('hidden');
+        badge.classList.add('hidden');
+        return;
+      }
+
+      floatingToolbar.classList.remove('hidden');
+
+      if (selectedIds.size >= 2) {
+        badge.classList.remove('hidden');
+        countText.textContent = `已選取 ${selectedIds.size} 個節點`;
+        alignGroup.classList.remove('hidden');
+        alignGroup.classList.add('flex');
+      } else {
+        badge.classList.add('hidden');
+        alignGroup.classList.add('hidden');
+        alignGroup.classList.remove('flex');
+      }
+
+      const firstNode = nodes.find(n => n.id === Array.from(selectedIds)[0]);
+      if (firstNode) {
+        const fillIcon = document.getElementById('tb-fill-icon');
+        const fillLabel = document.getElementById('tb-fill-label');
+        if (firstNode.filled) {
+          fillIcon.style.backgroundColor = firstNode.borderColor || '#3b82f6';
+          fillLabel.textContent = '已填滿';
+        } else {
+          fillIcon.style.backgroundColor = 'transparent';
+          fillLabel.textContent = '不填滿';
+        }
+
+        document.querySelectorAll('.tb-shape-btn').forEach(btn => {
+          if (btn.dataset.shape === (firstNode.shape || 'rounded')) {
+            btn.classList.add('bg-blue-50', 'text-blue-600');
+          } else {
+            btn.classList.remove('bg-blue-50', 'text-blue-600');
+          }
+        });
+      }
+    }
+
+    function renderAll(smoothMove = false) {
+      updateWorldTransform();
+      renderEdges();
+      renderNodes(smoothMove);
+      updateFloatingToolbar();
+      updateUndoRedoButtons();
+    }
+
+    // =========================================================================
+    // 9. 指標與觸控互動系統 (畫布平移、節點拖曳、右鍵/手機長按框選、雙指縮放平移)
+    // =========================================================================
+    const dragState = {
+      mode: null, // 'pan' | 'node' | 'selectBox' | 'pinch'
+      isDragging: false,
+      hasMoved: false,
+      startX: 0,
+      startY: 0,
+      lastX: 0,
+      lastY: 0,
+      nodeStartPositions: new Map(),
+      activePointers: new Map(),
+      initialPinchDist: 0,
+      initialScale: 1,
+      lastPinchCenter: null,
+      longPressTimer: null,
+      lastTapTime: 0,
+      lastTapTargetId: null,
+      lastTapPos: { x: 0, y: 0 }
+    };
+
+    function clearLongPressTimer() {
+      if (dragState.longPressTimer) {
+        clearTimeout(dragState.longPressTimer);
+        dragState.longPressTimer = null;
+      }
+      longPressRippleEl.classList.add('hidden');
+    }
+
+    // 阻止瀏覽器預設右鍵選單與長按選單，讓右鍵與手機長按專用於「滑動選取」
+    viewport.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
+    // 防止行動瀏覽器原生手勢（如雙指系統縮放、下拉重整）中斷畫布觸控事件
+    viewport.addEventListener('touchstart', (e) => {
+      if (editingNodeId) return;
+      if (e.touches.length > 1) {
+        e.preventDefault();
+      }
+    }, { passive: false });
+
+    viewport.addEventListener('touchmove', (e) => {
+      if (editingNodeId) return;
+      e.preventDefault();
+    }, { passive: false });
+
+    // 當視窗失焦或中斷時自動清理殘留觸控點，避免雙指判定卡死
+    window.addEventListener('blur', () => {
+      clearLongPressTimer();
+      dragState.activePointers.clear();
+      dragState.isDragging = false;
+      dragState.mode = null;
+      dragState.lastPinchCenter = null;
+      selectionBoxEl.classList.add('hidden');
+    });
+
+    viewport.addEventListener('pointerdown', (e) => {
+      if (editingNodeId) return;
+
+      // 防止瀏覽器意外累積過期觸控點
+      if (e.pointerType === 'mouse' && dragState.activePointers.size > 0) {
+        dragState.activePointers.clear();
+      }
+
+      dragState.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      // 雙指觸控縮放 + 平移判斷（最高優先級：無論先前是否在長按或單指拖曳，雙指一放下立刻切換縮放）
+      if (dragState.activePointers.size >= 2) {
+        clearLongPressTimer();
+        selectionBoxEl.classList.add('hidden');
+        dragState.mode = 'pinch';
+        dragState.isDragging = true;
+        dragState.hasMoved = true;
+        const pts = Array.from(dragState.activePointers.values());
+        dragState.initialPinchDist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        dragState.initialScale = view.scale;
+        dragState.lastPinchCenter = {
+          x: (pts[0].x + pts[1].x) / 2,
+          y: (pts[0].y + pts[1].y) / 2
+        };
+        return;
+      }
+
+      // 捕獲指標，確保手指滑出節點或螢幕邊緣時不會觸發 pointercancel 導致長按失效
+      try {
+        viewport.setPointerCapture(e.pointerId);
+      } catch (err) {}
+
+      const nodeEl = e.target.closest('.mind-node');
+
+      // 1. 滑鼠右鍵按下 (button === 2)：啟動「右鍵滑動框選」
+      if (e.button === 2) {
+        dragState.mode = 'selectBox';
+        dragState.isDragging = true;
+        dragState.hasMoved = false;
+        dragState.startX = e.clientX;
+        dragState.startY = e.clientY;
+        selectionBoxEl.style.left = `${e.clientX}px`;
+        selectionBoxEl.style.top = `${e.clientY}px`;
+        selectionBoxEl.style.width = '0px';
+        selectionBoxEl.style.height = '0px';
+        selectionBoxEl.classList.remove('hidden');
+        return;
+      }
+
+      // 2. 點擊或觸控在「節點」上：
+      // - 電腦滑鼠：直接點選並可立即拖拉
+      // - 手機觸控：輕點選取、雙擊編輯文字、單指長按 (0.25s) 進入拖曳節點位置（直接滑動則順暢平移畫布不誤觸）
+      if (nodeEl && e.button === 0) {
+        clearLongPressTimer();
+        const nodeId = nodeEl.dataset.id;
+
+        // 觸控雙擊快速編輯文字檢測 (320ms 內連續輕點同一節點)
+        const now = Date.now();
+        if (e.pointerType === 'touch' && dragState.lastTapTargetId === nodeId && (now - dragState.lastTapTime) < 320) {
+          dragState.lastTapTime = 0;
+          dragState.lastTapTargetId = null;
+          dragState.isDragging = false;
+          startEditingNode(nodeId);
+          return;
+        }
+        dragState.lastTapTime = now;
+        dragState.lastTapTargetId = nodeId;
+
+        if (e.shiftKey || mobileMultiSelectMode) {
+          if (selectedIds.has(nodeId)) {
+            selectedIds.delete(nodeId);
+          } else {
+            selectedIds.add(nodeId);
+          }
+        } else if (!selectedIds.has(nodeId)) {
+          selectedIds.clear();
+          selectedIds.add(nodeId);
+        }
+
+        renderNodes(false);
+        updateFloatingToolbar();
+
+        // 預先收集要移動的節點座標（含子孫節點）
+        const prepareNodeDragPositions = () => {
+          dragState.nodeStartPositions.clear();
+          const nodesToMove = new Set(selectedIds);
+          if (dragWithChildren) {
+            const collectChildren = (parentId) => {
+              nodes.forEach(item => {
+                if (item.parentId === parentId && !nodesToMove.has(item.id)) {
+                  nodesToMove.add(item.id);
+                  collectChildren(item.id);
+                }
+              });
+            };
+            selectedIds.forEach(id => collectChildren(id));
+          }
+          nodesToMove.forEach(id => {
+            const n = nodes.find(item => item.id === id);
+            if (n) dragState.nodeStartPositions.set(id, { x: n.x, y: n.y });
+          });
+        };
+
+        if (e.pointerType === 'touch') {
+          // 手機觸控：先預設為單指拖動畫布，長按節點 250ms 後才進入「拖曳節點位置」模式
+          dragState.mode = 'pan';
+          dragState.isDragging = true;
+          dragState.hasMoved = false;
+          dragState.startX = e.clientX;
+          dragState.startY = e.clientY;
+          dragState.lastX = e.clientX;
+          dragState.lastY = e.clientY;
+
+          const pressX = e.clientX;
+          const pressY = e.clientY;
+          dragState.longPressTimer = setTimeout(() => {
+            if (dragState.isDragging && !dragState.hasMoved && dragState.activePointers.size === 1) {
+              if (!selectedIds.has(nodeId)) {
+                selectedIds.clear();
+                selectedIds.add(nodeId);
+                renderNodes(false);
+                updateFloatingToolbar();
+              }
+              prepareNodeDragPositions();
+              dragState.mode = 'node';
+              dragState.startX = pressX;
+              dragState.startY = pressY;
+
+              if (navigator.vibrate) navigator.vibrate(25);
+              longPressRippleEl.style.left = `${pressX}px`;
+              longPressRippleEl.style.top = `${pressY}px`;
+              longPressRippleEl.classList.remove('hidden');
+              setTimeout(() => longPressRippleEl.classList.add('hidden'), 400);
+              showToast('已鎖定節點：請單指拖曳調整位置');
+            }
+          }, 250);
+        } else {
+          // 電腦滑鼠：直接進入拖曳節點模式
+          prepareNodeDragPositions();
+          dragState.mode = 'node';
+          dragState.isDragging = true;
+          dragState.hasMoved = false;
+          dragState.startX = e.clientX;
+          dragState.startY = e.clientY;
+        }
+        return;
+      }
+
+      // 3. 點擊或觸控畫布空白處：支援手機雙擊置中、長按進入框選模式、單指拖曳平移畫布
+      if (e.button === 0) {
+        const now = Date.now();
+        if (e.pointerType === 'touch' && dragState.lastTapTargetId === 'canvas' && (now - dragState.lastTapTime) < 320 && Math.hypot(e.clientX - dragState.lastTapPos.x, e.clientY - dragState.lastTapPos.y) < 35) {
+          dragState.lastTapTime = 0;
+          dragState.lastTapTargetId = null;
+          centerViewOnNodes();
+          showToast('已自動置中視角');
+          return;
+        }
+        dragState.lastTapTime = now;
+        dragState.lastTapTargetId = 'canvas';
+        dragState.lastTapPos = { x: e.clientX, y: e.clientY };
+
+        if (!e.shiftKey && !mobileMultiSelectMode) {
+          selectedIds.clear();
+          renderNodes(false);
+          updateFloatingToolbar();
+        }
+        dragState.mode = 'pan';
+        dragState.isDragging = true;
+        dragState.hasMoved = false;
+        dragState.startX = e.clientX;
+        dragState.startY = e.clientY;
+        dragState.lastX = e.clientX;
+        dragState.lastY = e.clientY;
+
+        // 手機/觸控裝置：在空白處長按 450ms 不動切換為「滑動框選模式」
+        if (e.pointerType === 'touch') {
+          clearLongPressTimer();
+          const pressX = e.clientX;
+          const pressY = e.clientY;
+          dragState.longPressTimer = setTimeout(() => {
+            if (dragState.isDragging && dragState.mode === 'pan' && !dragState.hasMoved && dragState.activePointers.size === 1) {
+              dragState.mode = 'selectBox';
+              dragState.startX = pressX;
+              dragState.startY = pressY;
+
+              if (navigator.vibrate) navigator.vibrate(25);
+              longPressRippleEl.style.left = `${pressX}px`;
+              longPressRippleEl.style.top = `${pressY}px`;
+              longPressRippleEl.classList.remove('hidden');
+              setTimeout(() => longPressRippleEl.classList.add('hidden'), 450);
+
+              selectionBoxEl.style.left = `${pressX}px`;
+              selectionBoxEl.style.top = `${pressY}px`;
+              selectionBoxEl.style.width = '0px';
+              selectionBoxEl.style.height = '0px';
+              selectionBoxEl.classList.remove('hidden');
+              showToast('已進入框選模式：請滑動選取多個節點');
+            }
+          }, 450);
+        }
+      }
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (dragState.activePointers.has(e.pointerId)) {
+        dragState.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      // 雙指縮放 + 同步雙指平移處理
+      if (dragState.mode === 'pinch' && dragState.activePointers.size >= 2) {
+        const pts = Array.from(dragState.activePointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const centerX = (pts[0].x + pts[1].x) / 2;
+        const centerY = (pts[0].y + pts[1].y) / 2;
+
+        if (dragState.lastPinchCenter) {
+          view.x += centerX - dragState.lastPinchCenter.x;
+          view.y += centerY - dragState.lastPinchCenter.y;
+        }
+        dragState.lastPinchCenter = { x: centerX, y: centerY };
+
+        if (dragState.initialPinchDist > 0) {
+          const factor = dist / dragState.initialPinchDist;
+          zoomAtPoint(dragState.initialScale * factor, centerX, centerY);
+        } else {
+          updateWorldTransform();
+        }
+        return;
+      }
+
+      if (!dragState.isDragging) return;
+
+      if (dragState.mode === 'pan') {
+        const moveDist = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
+        // 容許手指按住時的 12px 微幅自然抖動，超過 12px 才判定為移動畫布
+        if (moveDist > 12) {
+          dragState.hasMoved = true;
+          clearLongPressTimer();
+        }
+        if (dragState.hasMoved) {
+          const dx = e.clientX - dragState.lastX;
+          const dy = e.clientY - dragState.lastY;
+          view.x += dx;
+          view.y += dy;
+        }
+        dragState.lastX = e.clientX;
+        dragState.lastY = e.clientY;
+        if (dragState.hasMoved) updateWorldTransform();
+      } else if (dragState.mode === 'node') {
+        const dx = (e.clientX - dragState.startX) / view.scale;
+        const dy = (e.clientY - dragState.startY) / view.scale;
+
+        if (!dragState.hasMoved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
+          dragState.hasMoved = true;
+          recordHistory();
+        }
+
+        if (dragState.hasMoved) {
+          dragState.nodeStartPositions.forEach((origPos, id) => {
+            const n = nodes.find(item => item.id === id);
+            if (n) {
+              n.x = Math.round(origPos.x + dx);
+              n.y = Math.round(origPos.y + dy);
+              const domEl = nodesLayer.querySelector(`[data-id="${id}"]`);
+              if (domEl) {
+                domEl.style.left = `${n.x}px`;
+                domEl.style.top = `${n.y}px`;
+              }
+            }
+          });
+          renderEdges();
+        }
+      } else if (dragState.mode === 'selectBox') {
+        dragState.hasMoved = true;
+        const left = Math.min(dragState.startX, e.clientX);
+        const top = Math.min(dragState.startY, e.clientY);
+        const width = Math.abs(e.clientX - dragState.startX);
+        const height = Math.abs(e.clientY - dragState.startY);
+
+        selectionBoxEl.style.left = `${left}px`;
+        selectionBoxEl.style.top = `${top}px`;
+        selectionBoxEl.style.width = `${width}px`;
+        selectionBoxEl.style.height = `${height}px`;
+
+        // 即時計算選取框與各節點的交集
+        if (!e.shiftKey) selectedIds.clear();
+        nodes.forEach(n => {
+          const screenX = view.x + n.x * view.scale;
+          const screenY = view.y + n.y * view.scale;
+          const halfW = (n.width * view.scale) / 2;
+          const halfH = (n.height * view.scale) / 2;
+
+          const nodeLeft = screenX - halfW;
+          const nodeRight = screenX + halfW;
+          const nodeTop = screenY - halfH;
+          const nodeBottom = screenY + halfH;
+
+          const intersects = !(nodeRight < left || nodeLeft > left + width || nodeBottom < top || nodeTop > top + height);
+          if (intersects) {
+            selectedIds.add(n.id);
+          }
+        });
+        renderNodes(false);
+        updateFloatingToolbar();
+      }
+    });
+
+    function handlePointerEnd(e) {
+      dragState.activePointers.delete(e.pointerId);
+      clearLongPressTimer();
+
+      try {
+        if (viewport.hasPointerCapture(e.pointerId)) {
+          viewport.releasePointerCapture(e.pointerId);
+        }
+      } catch (err) {}
+
+      if (dragState.mode === 'node' && dragState.hasMoved) {
+        triggerSave();
+      } else if (dragState.mode === 'selectBox') {
+        selectionBoxEl.classList.add('hidden');
+      }
+
+      // 雙指縮放後若還剩一指停留在畫布上，無縫銜接為單指平移畫布，不突兀中斷
+      if (dragState.activePointers.size === 1 && dragState.mode === 'pinch') {
+        const remainingPt = Array.from(dragState.activePointers.values())[0];
+        dragState.mode = 'pan';
+        dragState.isDragging = true;
+        dragState.hasMoved = true;
+        dragState.startX = remainingPt.x;
+        dragState.startY = remainingPt.y;
+        dragState.lastX = remainingPt.x;
+        dragState.lastY = remainingPt.y;
+        dragState.lastPinchCenter = null;
+        return;
+      }
+
+      if (dragState.activePointers.size === 0) {
+        dragState.isDragging = false;
+        dragState.mode = null;
+        dragState.lastPinchCenter = null;
+      }
+    }
+
+    window.addEventListener('pointerup', handlePointerEnd);
+    window.addEventListener('pointercancel', handlePointerEnd);
+
+    // 雙擊節點進入原地文字編輯 (桌面滑鼠雙擊)
+    viewport.addEventListener('dblclick', (e) => {
+      const nodeEl = e.target.closest('.mind-node');
+      if (nodeEl) {
+        startEditingNode(nodeEl.dataset.id);
+      }
+    });
+
+    // 滑鼠滾輪縮放
+    viewport.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+      zoomAtPoint(view.scale * zoomFactor, e.clientX, e.clientY);
+    }, { passive: false });
+
+    function zoomAtPoint(newScale, clientX, clientY) {
+      const clamped = Math.min(2.5, Math.max(0.25, newScale));
+      const worldX = (clientX - view.x) / view.scale;
+      const worldY = (clientY - view.y) / view.scale;
+
+      view.scale = clamped;
+      view.x = clientX - worldX * view.scale;
+      view.y = clientY - worldY * view.scale;
+      updateWorldTransform();
+    }
+
+    function getViewportCenter() {
+      const rect = viewport.getBoundingClientRect();
+      const headerEl = document.getElementById('top-header');
+      const topSafeOffset = headerEl ? (headerEl.getBoundingClientRect().bottom + 12) / 2 : 24;
+      return {
+        x: rect.width / 2,
+        y: rect.height / 2 + topSafeOffset * 0.45
+      };
+    }
+
+    function centerViewOnNodes() {
+      const center = getViewportCenter();
+      if (nodes.length === 0) {
+        view.x = center.x;
+        view.y = center.y;
+        view.scale = 1;
+        updateWorldTransform();
+        return;
+      }
+      const minX = Math.min(...nodes.map(n => n.x - n.width / 2));
+      const maxX = Math.max(...nodes.map(n => n.x + n.width / 2));
+      const minY = Math.min(...nodes.map(n => n.y - n.height / 2));
+      const maxY = Math.max(...nodes.map(n => n.y + n.height / 2));
+
+      const centerX = (minX + maxX) / 2;
+      const centerY = (minY + maxY) / 2;
+
+      view.scale = 1;
+      view.x = center.x - centerX;
+      view.y = center.y - centerY;
+      updateWorldTransform();
+    }
+
+    // =========================================================================
+    // 10. 鍵盤快捷鍵與工具列事件綁定
+    // =========================================================================
+    window.addEventListener('keydown', (e) => {
+      if (editingNodeId) return;
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        const targetId = Array.from(selectedIds)[0] || (nodes[0] && nodes[0].id);
+        if (targetId) addChildNode(targetId);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const targetId = Array.from(selectedIds)[0];
+        if (targetId) addSiblingNode(targetId);
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        deleteSelectedNodes();
+      }
+    });
+
+    // 頂部工具列按鈕
+    document.getElementById('btn-add-child').addEventListener('click', () => {
+      const targetId = Array.from(selectedIds)[0] || (nodes[0] && nodes[0].id);
+      if (targetId) addChildNode(targetId);
+    });
+    document.getElementById('btn-undo').addEventListener('click', undo);
+    document.getElementById('btn-redo').addEventListener('click', redo);
+
+    document.getElementById('btn-multiselect-toggle').addEventListener('click', (e) => {
+      mobileMultiSelectMode = !mobileMultiSelectMode;
+      const btn = e.currentTarget;
+      if (mobileMultiSelectMode) {
+        btn.classList.add('bg-blue-600', 'text-white');
+        btn.classList.remove('hover:bg-slate-100', 'text-slate-600');
+        showToast('已開啟多選模式：點擊可連續選取多個節點');
+      } else {
+        btn.classList.remove('bg-blue-600', 'text-white');
+        btn.classList.add('hover:bg-slate-100', 'text-slate-600');
+      }
+    });
+
+    document.getElementById('btn-drag-subtree-toggle').addEventListener('click', (e) => {
+      dragWithChildren = !dragWithChildren;
+      const btn = e.currentTarget;
+      if (dragWithChildren) {
+        btn.classList.add('bg-blue-50', 'text-blue-600');
+        btn.classList.remove('hover:bg-slate-100', 'text-slate-600');
+        showToast('已開啟「拖拉帶動子節點」');
+      } else {
+        btn.classList.remove('bg-blue-50', 'text-blue-600');
+        btn.classList.add('hover:bg-slate-100', 'text-slate-600');
+        showToast('已切換為「僅拖拉單一節點」');
+      }
+    });
+
+    document.getElementById('btn-resolve-overlaps').addEventListener('click', () => {
+      recordHistory();
+      const moved = resolveNodeCollisions(null);
+      if (moved) {
+        renderNodes(true);
+        triggerSave();
+        showToast('已自動排開重疊的節點');
+      } else {
+        historyStack.pop();
+        updateUndoRedoButtons();
+        showToast('目前所有節點皆保持良好間距');
+      }
+    });
+
+    // 浮動樣式工具列事件
+    document.getElementById('tb-edit').addEventListener('click', () => {
+      const firstId = Array.from(selectedIds)[0];
+      if (firstId) startEditingNode(firstId);
+    });
+    document.getElementById('tb-add-child').addEventListener('click', () => {
+      const firstId = Array.from(selectedIds)[0];
+      if (firstId) addChildNode(firstId);
+    });
+    document.getElementById('tb-add-sibling').addEventListener('click', () => {
+      const firstId = Array.from(selectedIds)[0];
+      if (firstId) addSiblingNode(firstId);
+    });
+    document.getElementById('tb-delete').addEventListener('click', deleteSelectedNodes);
+
+    // 外框形狀切換
+    document.querySelectorAll('.tb-shape-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (selectedIds.size === 0) return;
+        recordHistory();
+        const shape = btn.dataset.shape;
+        selectedIds.forEach(id => {
+          const n = nodes.find(item => item.id === id);
+          if (n) n.shape = shape;
+        });
+        renderAll();
+        triggerSave();
+      });
+    });
+
+    // 填滿 / 不填滿背景切換
+    document.getElementById('tb-toggle-fill').addEventListener('click', () => {
+      if (selectedIds.size === 0) return;
+      recordHistory();
+      const firstNode = nodes.find(n => n.id === Array.from(selectedIds)[0]);
+      const nextFilled = firstNode ? !firstNode.filled : true;
+
+      selectedIds.forEach(id => {
+        const n = nodes.find(item => item.id === id);
+        if (n) {
+          n.filled = nextFilled;
+          // 自動智慧調整文字對比色（若使用者尚未手動設為特殊色）
+          if (nextFilled && n.textColor === '#1e293b') {
+            n.textColor = '#ffffff';
+          } else if (!nextFilled && n.textColor === '#ffffff') {
+            n.textColor = '#1e293b';
+          }
+        }
+      });
+      renderAll();
+      triggerSave();
+    });
+
+    // 外框色票與自訂調色盤
+    function applyBorderColor(color) {
+      if (selectedIds.size === 0) return;
+      recordHistory();
+      selectedIds.forEach(id => {
+        const n = nodes.find(item => item.id === id);
+        if (n) n.borderColor = color;
+      });
+      renderAll();
+      triggerSave();
+    }
+    document.querySelectorAll('.tb-border-color').forEach(btn => {
+      btn.addEventListener('click', () => applyBorderColor(btn.dataset.borderColor));
+    });
+    document.getElementById('tb-border-picker').addEventListener('input', (e) => {
+      applyBorderColor(e.target.value);
+    });
+
+    // 文字顏色色票與自訂調色盤
+    function applyTextColor(color) {
+      if (selectedIds.size === 0) return;
+      recordHistory();
+      selectedIds.forEach(id => {
+        const n = nodes.find(item => item.id === id);
+        if (n) n.textColor = color;
+      });
+      renderAll();
+      triggerSave();
+    }
+    document.querySelectorAll('.tb-text-color').forEach(btn => {
+      btn.addEventListener('click', () => applyTextColor(btn.dataset.textColor));
+    });
+    document.getElementById('tb-text-picker').addEventListener('input', (e) => {
+      applyTextColor(e.target.value);
+    });
+
+    // 對齊按鈕綁定
+    document.querySelectorAll('.tb-align-btn').forEach(btn => {
+      btn.addEventListener('click', () => alignSelectedNodes(btn.dataset.align));
+    });
+
+    // 縮放與置中控制
+    document.getElementById('btn-zoom-in').addEventListener('click', () => {
+      const center = getViewportCenter();
+      zoomAtPoint(view.scale * 1.2, center.x, center.y);
+    });
+    document.getElementById('btn-zoom-out').addEventListener('click', () => {
+      const center = getViewportCenter();
+      zoomAtPoint(view.scale * 0.8, center.x, center.y);
+    });
+    document.getElementById('btn-center-view').addEventListener('click', centerViewOnNodes);
+
+    // 浮動工具列支援滑鼠滾輪橫向滑動 & 滑鼠按住拖曳滑動
+    floatingToolbar.addEventListener('wheel', (e) => {
+      if (floatingToolbar.scrollWidth > floatingToolbar.clientWidth) {
+        e.preventDefault();
+        e.stopPropagation();
+        floatingToolbar.scrollLeft += e.deltaY || e.deltaX;
+      }
+    }, { passive: false });
+
+    let isTbDragging = false;
+    let tbStartX = 0;
+    let tbStartScrollLeft = 0;
+    let tbDraggedDistance = 0;
+
+    floatingToolbar.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      isTbDragging = true;
+      tbStartX = e.pageX;
+      tbStartScrollLeft = floatingToolbar.scrollLeft;
+      tbDraggedDistance = 0;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isTbDragging) return;
+      const dx = e.pageX - tbStartX;
+      tbDraggedDistance = Math.abs(dx);
+      if (tbDraggedDistance > 4) {
+        floatingToolbar.scrollLeft = tbStartScrollLeft - dx;
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      isTbDragging = false;
+    });
+
+    floatingToolbar.addEventListener('click', (e) => {
+      if (tbDraggedDistance > 6) {
+        e.stopPropagation();
+        e.preventDefault();
+        tbDraggedDistance = 0;
+      }
+    }, true);
+
+    // =========================================================================
+    // 11. 檔案列表管理、雲端同步碼、JSON 匯出匯入與對話框
+    // =========================================================================
+    function renderMapsList() {
+      const container = document.getElementById('maps-list-container');
+      container.innerHTML = '';
+
+      mapsList.forEach(m => {
+        const isCurrent = m.id === currentMapId;
+        const row = document.createElement('div');
+        row.className = `flex items-center justify-between p-3 rounded-xl border transition ${isCurrent ? 'bg-blue-50/80 border-blue-200' : 'bg-white border-slate-200 hover:bg-slate-50'}`;
+
+        const infoBtn = document.createElement('button');
+        infoBtn.className = 'flex-1 text-left flex items-center gap-2.5 overflow-hidden';
+        infoBtn.innerHTML = `
+          <i class="fa-solid fa-diagram-project ${isCurrent ? 'text-blue-600' : 'text-slate-400'}"></i>
+          <div class="truncate">
+            <div class="font-semibold text-sm text-slate-800 truncate">${m.title}</div>
+            <div class="text-[11px] text-slate-400">${m.nodes ? m.nodes.length : 0} 個節點</div>
+          </div>
+        `;
+        infoBtn.addEventListener('click', () => {
+          openMapInEditor(m);
+          renderMapsList();
+          closeAllModals();
+        });
+
+        const actions = document.createElement('div');
+        actions.className = 'flex items-center gap-1 shrink-0';
+
+        const renameBtn = document.createElement('button');
+        renameBtn.className = 'p-2 rounded-lg hover:bg-slate-200/70 text-slate-500 text-xs';
+        renameBtn.title = '重新命名';
+        renameBtn.innerHTML = '<i class="fa-solid fa-pen"></i>';
+        renameBtn.addEventListener('click', async () => {
+          const newName = await openDialog({ title: '重新命名心智圖', message: '請輸入新的名稱：', defaultValue: m.title, showInput: true });
+          if (newName && newName.trim()) {
+            m.title = newName.trim();
+            saveToLocalBackup();
+            if (m.id === currentMapId) {
+              document.getElementById('current-map-title').textContent = m.title;
+              saveCurrentMapToCloud(true);
+            } else if (db && currentUser && workspaceId) {
+              const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'mindmaps', m.id);
+              await setDoc(docRef, { workspaceId: workspaceId, title: m.title, updatedAt: Date.now(), nodesJson: JSON.stringify(m.nodes) });
+            }
+            renderMapsList();
+          }
+        });
+
+        actions.appendChild(renameBtn);
+
+        if (mapsList.length > 1) {
+          const delBtn = document.createElement('button');
+          delBtn.className = 'p-2 rounded-lg hover:bg-rose-100 text-rose-500 text-xs';
+          delBtn.title = '刪除心智圖';
+          delBtn.innerHTML = '<i class="fa-solid fa-trash-can"></i>';
+          delBtn.addEventListener('click', async () => {
+            const ok = await openDialog({ title: '刪除心智圖', message: `確定要刪除「${m.title}」嗎？此動作無法復原。` });
+            if (ok) {
+              mapsList = mapsList.filter(item => item.id !== m.id);
+              saveToLocalBackup();
+              if (db && currentUser && workspaceId) {
+                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'mindmaps', m.id));
+              }
+              if (currentMapId === m.id) {
+                currentMapId = mapsList[0].id;
+                nodes = JSON.parse(JSON.stringify(mapsList[0].nodes));
+                document.getElementById('current-map-title').textContent = mapsList[0].title;
+                renderAll();
+              }
+              renderMapsList();
+            }
+          });
+          actions.appendChild(delBtn);
+        }
+
+        row.appendChild(infoBtn);
+        row.appendChild(actions);
+        container.appendChild(row);
+      });
+    }
+
+    async function promptCreateNewMap() {
+      const title = await openDialog({ title: '建立新的心智圖', message: '請輸入心智圖主題名稱：', defaultValue: '新專案心智圖', showInput: true });
+      if (!title || !title.trim()) return;
+
+      const newMap = {
+        id: `map-${workspaceId || 'local'}-${Date.now()}`,
+        title: title.trim(),
+        updatedAt: Date.now(),
+        nodes: [
+          {
+            id: 'root-' + Date.now(),
+            parentId: null,
+            text: title.trim(),
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 56,
+            shape: 'rounded',
+            filled: true,
+            borderColor: '#3b82f6',
+            textColor: '#ffffff'
+          }
+        ]
+      };
+      mapsList.unshift(newMap);
+      saveToLocalBackup();
+      openMapInEditor(newMap);
+      renderMapsList();
+      saveCurrentMapToCloud(true);
+      closeAllModals();
+    }
+
+    document.getElementById('btn-create-new-map').addEventListener('click', promptCreateNewMap);
+    document.getElementById('home-btn-create').addEventListener('click', promptCreateNewMap);
+    document.getElementById('home-btn-sync').addEventListener('click', () => {
+      document.getElementById('modal-sync').classList.remove('hidden');
+    });
+    document.getElementById('home-btn-backup').addEventListener('click', () => {
+      document.getElementById('modal-backup').classList.remove('hidden');
+    });
+    document.getElementById('btn-back-home').addEventListener('click', () => {
+      triggerSave();
+      showHomeScreen();
+    });
+
+    // 跨裝置空間代碼複製與切換
+    document.getElementById('btn-copy-code').addEventListener('click', () => {
+      const input = document.getElementById('input-workspace-code');
+      input.select();
+      document.execCommand('copy');
+      showToast('已複製同步空間代碼！');
+    });
+
+    document.getElementById('btn-join-workspace').addEventListener('click', () => {
+      const code = document.getElementById('input-join-code').value.trim();
+      if (!code) return;
+      workspaceId = code;
+      document.getElementById('input-workspace-code').value = workspaceId;
+      document.getElementById('input-join-code').value = '';
+      currentMapId = null;
+      subscribeToWorkspace(workspaceId);
+      closeAllModals();
+      showToast('已切換至指定的雲端同步空間');
+    });
+
+    // JSON 匯出與匯入
+    document.getElementById('btn-export-json').addEventListener('click', () => {
+      const exportData = {
+        app: 'FlowMind',
+        title: getCurrentMapTitle(),
+        exportedAt: new Date().toISOString(),
+        nodes: nodes
+      };
+      const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${getCurrentMapTitle()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('已匯出 JSON 備份檔案');
+    });
+
+    document.getElementById('input-import-json').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.target.result);
+          if (Array.isArray(parsed.nodes) && parsed.nodes.length > 0) {
+            if (activeScreen === 'home') {
+              const importedMap = {
+                id: `map-${workspaceId || 'local'}-${Date.now()}`,
+                title: parsed.title || file.name.replace(/\.json$/i, '') || '匯入的心智圖',
+                updatedAt: Date.now(),
+                nodes: parsed.nodes
+              };
+              mapsList.unshift(importedMap);
+              saveToLocalBackup();
+              openMapInEditor(importedMap);
+              saveCurrentMapToCloud(true);
+            } else {
+              recordHistory();
+              nodes = parsed.nodes;
+              selectedIds.clear();
+              renderAll();
+              centerViewOnNodes();
+              triggerSave();
+            }
+            closeAllModals();
+            showToast('成功匯入心智圖資料！');
+          } else {
+            showToast('檔案格式不符，找不到有效的節點資料');
+          }
+        } catch (err) {
+          showToast('JSON 檔案解析失敗');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    // Modal 開關控制
+    function closeAllModals() {
+      document.querySelectorAll('#modal-maps, #modal-sync, #modal-backup, #modal-help').forEach(el => el.classList.add('hidden'));
+    }
+    document.querySelectorAll('.close-modal').forEach(btn => btn.addEventListener('click', closeAllModals));
+    document.getElementById('btn-maps-drawer').addEventListener('click', () => {
+      renderMapsList();
+      document.getElementById('modal-maps').classList.remove('hidden');
+    });
+    document.getElementById('btn-sync-modal').addEventListener('click', () => {
+      document.getElementById('modal-sync').classList.remove('hidden');
+    });
+    document.getElementById('btn-backup-modal').addEventListener('click', () => {
+      document.getElementById('modal-backup').classList.remove('hidden');
+    });
+    document.getElementById('btn-help-modal').addEventListener('click', () => {
+      document.getElementById('modal-help').classList.remove('hidden');
+    });
+
+    // 自訂非阻塞式對話框 (取代 alert/confirm/prompt)
+    function openDialog({ title, message, defaultValue = '', showInput = false }) {
+      return new Promise((resolve) => {
+        const modal = document.getElementById('modal-dialog');
+        const titleEl = document.getElementById('dialog-title');
+        const msgEl = document.getElementById('dialog-message');
+        const inputEl = document.getElementById('dialog-input');
+        const cancelBtn = document.getElementById('dialog-cancel');
+        const confirmBtn = document.getElementById('dialog-confirm');
+
+        titleEl.textContent = title;
+        msgEl.textContent = message;
+        if (showInput) {
+          inputEl.classList.remove('hidden');
+          inputEl.value = defaultValue;
+        } else {
+          inputEl.classList.add('hidden');
+        }
+
+        modal.classList.remove('hidden');
+        if (showInput) setTimeout(() => inputEl.focus(), 20);
+
+        const cleanup = (result) => {
+          modal.classList.add('hidden');
+          cancelBtn.onclick = null;
+          confirmBtn.onclick = null;
+          resolve(result);
+        };
+
+        cancelBtn.onclick = () => cleanup(null);
+        confirmBtn.onclick = () => cleanup(showInput ? inputEl.value : true);
+      });
+    }
+
+    // 輕量提示氣泡
+    function showToast(msg) {
+      const container = document.getElementById('toast-bar');
+      const el = document.createElement('div');
+      el.className = 'bg-slate-800/90 text-white text-xs font-medium px-3.5 py-2 rounded-full shadow-md transition-opacity duration-300';
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 2400);
+    }
+
+    // =========================================================================
+    // 12. 啟動應用程式
+    // =========================================================================
+    // 12. 啟動應用程式與動態可視區監聽
+    // =========================================================================
+    let lastViewportWidth = viewport.clientWidth;
+    let lastViewportHeight = viewport.clientHeight;
+
+    const handleViewportResize = () => {
+      const newWidth = viewport.clientWidth;
+      const newHeight = viewport.clientHeight;
+      if (newWidth > 0 && newHeight > 0) {
+        view.x += (newWidth - lastViewportWidth) / 2;
+        view.y += (newHeight - lastViewportHeight) / 2;
+        lastViewportWidth = newWidth;
+        lastViewportHeight = newHeight;
+      }
+      updateWorldTransform();
+    };
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(handleViewportResize);
+      ro.observe(viewport);
+    }
+    window.addEventListener('resize', handleViewportResize);
+    initCloudSync();
+  </script>
+</body>
+</html>
