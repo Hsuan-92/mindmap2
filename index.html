@@ -256,6 +256,9 @@
       <button id="tb-edit" class="p-2 rounded-xl hover:bg-slate-100 text-slate-700 text-xs font-medium flex items-center gap-1" title="編輯文字 (雙擊節點)">
         <i class="fa-solid fa-pen"></i>
       </button>
+      <button id="tb-add-parent" class="p-2 rounded-xl hover:bg-blue-50 text-blue-600 text-xs font-medium" title="新增上級節點 / 父節點 (Shift+Tab)">
+        <i class="fa-solid fa-level-up-alt"></i>
+      </button>
       <button id="tb-add-child" class="p-2 rounded-xl hover:bg-blue-50 text-blue-600 text-xs font-medium" title="新增子節點 (Tab)">
         <i class="fa-solid fa-diagram-next"></i>
       </button>
@@ -528,6 +531,7 @@
           <div class="font-semibold text-slate-800 mb-2 text-xs">常用鍵盤快捷鍵</div>
           <div class="grid grid-cols-2 gap-y-1.5 text-xs">
             <div><kbd class="px-1.5 py-0.5 bg-slate-100 border rounded">Tab</kbd> 新增子節點</div>
+            <div><kbd class="px-1.5 py-0.5 bg-slate-100 border rounded">Shift + Tab</kbd> 新增上級節點</div>
             <div><kbd class="px-1.5 py-0.5 bg-slate-100 border rounded">Enter</kbd> 新增同級節點</div>
             <div><kbd class="px-1.5 py-0.5 bg-slate-100 border rounded">雙擊節點</kbd> 編輯文字</div>
             <div><kbd class="px-1.5 py-0.5 bg-slate-100 border rounded">Shift + Enter</kbd> 文字內換行</div>
@@ -1184,6 +1188,66 @@
 
       nodes.push(newNode);
       // 鎖定新節點與父節點，自動推開附近可能重疊的其他節點
+      resolveNodeCollisions(newNode.id);
+
+      selectedIds.clear();
+      selectedIds.add(newNode.id);
+      renderAll(true);
+      triggerSave();
+      setTimeout(() => startEditingNode(newNode.id), 40);
+    }
+
+    function addParentNode(nodeId) {
+      const target = nodes.find(n => n.id === nodeId);
+      if (!target) return;
+
+      recordHistory();
+      const defaultText = '上級節點';
+      const size = estimateNodeSize(defaultText);
+      const oldParentId = target.parentId;
+      const oldParent = oldParentId ? nodes.find(n => n.id === oldParentId) : null;
+
+      let newX = target.x;
+      let newY = target.y;
+
+      if (oldParent) {
+        // 插入於原本父節點與目標節點之間
+        newX = Math.round((oldParent.x + target.x) / 2);
+        newY = Math.round((oldParent.y + target.y) / 2);
+        const dir = target.x >= oldParent.x ? 1 : -1;
+        // 將目標節點及子孫往外側微推，避免與新上級節點重疊
+        const shiftX = dir * (size.width / 2 + 65);
+        const shiftSubtree = (id) => {
+          const n = nodes.find(item => item.id === id);
+          if (!n) return;
+          n.x = Math.round(n.x + shiftX);
+          nodes.forEach(c => {
+            if (c.parentId === id) shiftSubtree(c.id);
+          });
+        };
+        shiftSubtree(target.id);
+      } else {
+        // 目標為根節點：新節點成為全新的根節點
+        newX = Math.round(target.x - (target.width / 2 + size.width / 2 + 95));
+        newY = target.y;
+      }
+
+      const newNode = {
+        id: 'node-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
+        parentId: oldParentId,
+        text: defaultText,
+        x: newX,
+        y: newY,
+        width: size.width,
+        height: size.height,
+        shape: target.shape || 'rounded',
+        filled: oldParent ? false : true,
+        borderColor: target.borderColor || '#3b82f6',
+        textColor: oldParent ? '#1e293b' : '#ffffff'
+      };
+
+      nodes.push(newNode);
+      target.parentId = newNode.id;
       resolveNodeCollisions(newNode.id);
 
       selectedIds.clear();
@@ -1960,7 +2024,10 @@
       } else if (e.key === 'Tab') {
         e.preventDefault();
         const targetId = Array.from(selectedIds)[0] || (nodes[0] && nodes[0].id);
-        if (targetId) addChildNode(targetId);
+        if (targetId) {
+          if (e.shiftKey) addParentNode(targetId);
+          else addChildNode(targetId);
+        }
       } else if (e.key === 'Enter') {
         e.preventDefault();
         const targetId = Array.from(selectedIds)[0];
@@ -2024,6 +2091,10 @@
     document.getElementById('tb-edit').addEventListener('click', () => {
       const firstId = Array.from(selectedIds)[0];
       if (firstId) startEditingNode(firstId);
+    });
+    document.getElementById('tb-add-parent').addEventListener('click', () => {
+      const firstId = Array.from(selectedIds)[0];
+      if (firstId) addParentNode(firstId);
     });
     document.getElementById('tb-add-child').addEventListener('click', () => {
       const firstId = Array.from(selectedIds)[0];
