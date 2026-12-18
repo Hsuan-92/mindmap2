@@ -421,26 +421,24 @@
         </button>
       </div>
       <div class="p-5 space-y-4 text-sm text-slate-600">
-        <p class="leading-relaxed">
-          您的心智圖會自動即時儲存至雲端。若您要在<strong>手機、平板或另一台電腦</strong>繼續編輯同一份資料，只需在另一台裝置輸入下方的「同步空間代碼」即可無縫連線！
-        </p>
+        <p class="leading-relaxed">在電腦與手機上輸入同一個<strong>「同步空間代碼」</strong>，兩邊的心智圖就會自動即時雙向同步！</p>
 
-        <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2">
-          <label class="text-xs font-semibold text-slate-500 block">目前裝置的同步空間代碼</label>
-          <div class="flex items-center gap-2">
-            <input id="input-workspace-code" type="text" readonly class="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono text-slate-800 select-all" />
-            <button id="btn-copy-code" class="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium rounded-lg transition shrink-0">
-              複製
+        <div class="space-y-1.5">
+          <label class="text-xs font-semibold text-slate-500">您目前的同步空間代碼</label>
+          <div class="flex gap-2">
+            <input id="input-workspace-code" type="text" readonly class="flex-1 bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 font-mono text-xs text-slate-800 select-all" />
+            <button id="btn-copy-code" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-medium rounded-xl transition shrink-0">
+              複製代碼
             </button>
           </div>
         </div>
 
-        <div class="pt-2 border-t border-slate-100 space-y-2">
-          <label class="text-xs font-semibold text-slate-700 block">切換至其他裝置的同步空間</label>
-          <div class="flex items-center gap-2">
-            <input id="input-join-code" type="text" placeholder="貼上另一台裝置的空間代碼..." class="flex-1 bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500" />
-            <button id="btn-join-workspace" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition shrink-0">
-              連線載入
+        <div class="pt-3 border-t border-slate-100 space-y-1.5">
+          <label class="text-xs font-semibold text-slate-500">切換至其他裝置的同步空間</label>
+          <div class="flex gap-2">
+            <input id="input-join-code" type="text" placeholder="貼上同步空間代碼..." class="flex-1 border border-slate-300 rounded-xl px-3 py-2 font-mono text-xs focus:outline-none focus:border-blue-500" />
+            <button id="btn-join-workspace" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-xl transition shrink-0">
+              連線同步
             </button>
           </div>
         </div>
@@ -448,12 +446,12 @@
     </div>
   </div>
 
-  <!-- 彈窗 3：匯出 / 匯入 JSON 備份 Modal -->
+  <!-- 彈窗 3：匯出與匯入備份 Modal -->
   <div id="modal-backup" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
       <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
         <h2 class="font-bold text-base text-slate-800 flex items-center gap-2">
-          <i class="fa-solid fa-file-code text-blue-600"></i>
+          <i class="fa-solid fa-file-export text-blue-600"></i>
           匯出與匯入備份
         </h2>
         <button class="close-modal w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center">
@@ -461,6 +459,16 @@
         </button>
       </div>
       <div class="p-5 space-y-4 text-sm text-slate-600">
+        <div class="p-4 rounded-xl bg-emerald-50/70 border border-emerald-100 flex items-center justify-between gap-3">
+          <div>
+            <div class="font-semibold text-slate-800">匯出 PNG 圖片</div>
+            <div class="text-xs text-slate-500 mt-0.5">固定節點大小與 2x 高畫質，文字清晰不模糊</div>
+          </div>
+          <button id="btn-export-png" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-xl shadow-xs transition shrink-0">
+            下載 PNG
+          </button>
+        </div>
+
         <div class="p-4 rounded-xl bg-blue-50/70 border border-blue-100 flex items-center justify-between gap-3">
           <div>
             <div class="font-semibold text-slate-800">下載 JSON 檔案</div>
@@ -2326,44 +2334,146 @@
       showToast('已匯出 JSON 備份檔案');
     });
 
-    document.getElementById('input-import-json').addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        try {
-          const parsed = JSON.parse(ev.target.result);
-          if (Array.isArray(parsed.nodes) && parsed.nodes.length > 0) {
-            if (activeScreen === 'home') {
-              const importedMap = {
-                id: `map-${workspaceId || 'local'}-${Date.now()}`,
-                title: parsed.title || file.name.replace(/\.json$/i, '') || '匯入的心智圖',
-                updatedAt: Date.now(),
-                nodes: parsed.nodes
-              };
-              mapsList.unshift(importedMap);
-              saveToLocalBackup();
-              openMapInEditor(importedMap);
-              saveCurrentMapToCloud(true);
-            } else {
-              recordHistory();
-              nodes = parsed.nodes;
-              selectedIds.clear();
-              renderAll();
-              centerViewOnNodes();
-              triggerSave();
-            }
-            closeAllModals();
-            showToast('成功匯入心智圖資料！');
-          } else {
-            showToast('檔案格式不符，找不到有效的節點資料');
-          }
-        } catch (err) {
-          showToast('JSON 檔案解析失敗');
+    // PNG 高畫質圖片匯出（固定節點與文字大小，2x Retina 解析度，不因畫布縮放導致字太小）
+    function drawRoundedRectPath(ctx, x, y, w, h, r) {
+      const radius = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.arcTo(x + w, y, x + w, y + h, radius);
+      ctx.arcTo(x + w, y + h, x, y + h, radius);
+      ctx.arcTo(x, y + h, x, y, radius);
+      ctx.arcTo(x, y, x + w, y, radius);
+      ctx.closePath();
+    }
+
+    document.getElementById('btn-export-png').addEventListener('click', () => {
+      if (!nodes || nodes.length === 0) {
+        showToast('目前沒有可匯出的節點');
+        return;
+      }
+
+      const padding = 72; // 四周留白像素
+      const dpr = 2;      // 2x 高解析度倍率，讓文字與線條極度銳利
+
+      // 1. 計算所有節點在「1:1 固定大小」下的邊界範圍
+      const minX = Math.min(...nodes.map(n => n.x - n.width / 2));
+      const maxX = Math.max(...nodes.map(n => n.x + n.width / 2));
+      const minY = Math.min(...nodes.map(n => n.y - n.height / 2));
+      const maxY = Math.max(...nodes.map(n => n.y + n.height / 2));
+
+      const logicalWidth = Math.ceil(maxX - minX + padding * 2);
+      const logicalHeight = Math.ceil(maxY - minY + padding * 2);
+      const offsetX = -minX + padding;
+      const offsetY = -minY + padding;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = logicalWidth * dpr;
+      canvas.height = logicalHeight * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      // 2. 繪製純白乾淨背景
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, logicalWidth, logicalHeight);
+
+      // 3. 繪製貝茲曲線連線（與畫布視覺完全一致）
+      nodes.forEach(node => {
+        if (!node.parentId) return;
+        const parent = nodes.find(p => p.id === node.parentId);
+        if (!parent) return;
+
+        const px = parent.x + offsetX;
+        const py = parent.y + offsetY;
+        const nx = node.x + offsetX;
+        const ny = node.y + offsetY;
+        const dx = node.x - parent.x;
+        const cpOffset = Math.max(45, Math.abs(dx) * 0.45);
+        const cp1x = px + (dx >= 0 ? cpOffset : -cpOffset);
+        const cp2x = nx - (dx >= 0 ? cpOffset : -cpOffset);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.bezierCurveTo(cp1x, py, cp2x, ny, nx, ny);
+        ctx.strokeStyle = node.borderColor || '#94a3b8';
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.globalAlpha = 0.78;
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      // 4. 繪製每個節點（固定尺寸與 14px 清晰字體）
+      ctx.font = '500 14px "Inter", "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      nodes.forEach(node => {
+        const w = node.width;
+        const h = node.height;
+        const left = node.x - w / 2 + offsetX;
+        const top = node.y - h / 2 + offsetY;
+        const shape = node.shape || 'rounded';
+        const borderColor = node.borderColor || '#3b82f6';
+        const bgColor = node.filled ? borderColor : '#ffffff';
+        const textColor = node.textColor || (node.filled ? '#ffffff' : '#1e293b');
+
+        ctx.save();
+        ctx.fillStyle = bgColor;
+        ctx.strokeStyle = borderColor;
+        ctx.lineWidth = 2;
+
+        if (shape === 'pill') {
+          drawRoundedRectPath(ctx, left, top, w, h, h / 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (shape === 'rect') {
+          drawRoundedRectPath(ctx, left, top, w, h, 4);
+          ctx.fill();
+          ctx.stroke();
+        } else if (shape === 'dashed') {
+          drawRoundedRectPath(ctx, left, top, w, h, 14);
+          ctx.fill();
+          ctx.setLineDash([6, 4]);
+          ctx.stroke();
+        } else if (shape === 'underline') {
+          drawRoundedRectPath(ctx, left, top, w, h, 4);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(left, top + h);
+          ctx.lineTo(left + w, top + h);
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        } else {
+          drawRoundedRectPath(ctx, left, top, w, h, 14);
+          ctx.fill();
+          ctx.stroke();
         }
-      };
-      reader.readAsText(file);
-      e.target.value = '';
+        ctx.restore();
+
+        // 繪製節點文字（支援多行）
+        ctx.save();
+        ctx.fillStyle = textColor;
+        ctx.font = '500 14px "Inter", "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const lines = (node.text || '').split('\n');
+        const lineHeight = 20;
+        const startY = top + h / 2 - ((lines.length - 1) * lineHeight) / 2;
+        lines.forEach((line, idx) => {
+          ctx.fillText(line, left + w / 2, startY + idx * lineHeight);
+        });
+        ctx.restore();
+      });
+
+      // 5. 觸發下載 PNG 檔案
+      const dataUrl = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `${getCurrentMapTitle()}.png`;
+      a.click();
+      closeAllModals();
+      showToast('已匯出高畫質 PNG 圖片！');
     });
 
     // Modal 開關控制
